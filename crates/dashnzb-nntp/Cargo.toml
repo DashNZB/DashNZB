@@ -7,7 +7,7 @@ license.workspace = true
 [dependencies]
 base64.workspace = true
 bytes.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 dashnzb-core.workspace = true
 parking_lot.workspace = true
 rustls.workspace = true

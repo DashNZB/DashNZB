@@ -27,7 +27,7 @@ uuid.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
-chrono.workspace = true
+jiff.workspace = true
 dashnzb-api.workspace = true
 dashnzb-engine.workspace = true
 proptest.workspace = true

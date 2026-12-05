@@ -558,12 +558,15 @@ dependencies = [
  "dashnzb-core",
  "dashnzb-engine",
  "jiff",
+ "parking_lot",
  "reqwest",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",
  "tower-http",
  "url",
+ "uuid",
 ]
 
 [[package]]

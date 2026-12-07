@@ -2,9 +2,12 @@ use axum::http::StatusCode;
 use dashnzb_core::schedule::local_timezone;
 use dashnzb_api::spawn_http_server;
 use dashnzb_core::config::{
-    CategoryConfig, Config, DupAction, IndexerConfig, InetExposure, NotificationChannel,
-    NotificationChannelKind, NotifyEvent, PostProcessLevel, Priority, ProxyConfig, RssFeedConfig,
+    Config, DupAction, IndexerConfig, InetExposure, PostProcessLevel, ProxyConfig, RssFeedConfig,
     RssFilterAction, RssFilterRule, ScheduleAction, ScheduleItem, ServerConfig, TlsVerifyLevel,
+};
+#[cfg(unix)]
+use dashnzb_core::config::{
+    CategoryConfig, NotificationChannel, NotificationChannelKind, NotifyEvent, Priority,
 };
 use dashnzb_core::migrate::import_legacy_ini;
 use dashnzb_engine::engine::{AddJobOptions, NzbEngine};
@@ -12,9 +15,11 @@ use dashnzb_testkit::fixtures::{build_three_part_fixture, sha256_hex, THREE_PART
 use dashnzb_testkit::mock_http::{MockHttpReply, MockHttpServer, MockHttpState};
 use dashnzb_testkit::mock_nntp::{generate_test_tls_certs, MockNntpServer, MockNntpState};
 use dashnzb_testkit::mock_proxy::{MockHttpProxy, MockProxyState, MockSocks5Proxy};
+#[cfg(unix)]
 use dashnzb_testkit::mock_smtp::{MockSmtpServer, MockSmtpState};
 use reqwest::multipart;
 use serde_json::Value;
+#[cfg(unix)]
 use std::collections::HashMap;
 use std::sync::Arc;
 use tempfile::tempdir;

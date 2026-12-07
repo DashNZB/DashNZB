@@ -1,0 +1,16 @@
+[package]
+name = "dashnzb-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+dashnzb-api.workspace = true
+dashnzb-core.workspace = true
+dashnzb-engine.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

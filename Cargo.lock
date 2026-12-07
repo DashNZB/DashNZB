@@ -578,6 +578,7 @@ dependencies = [
  "dashnzb-api",
  "dashnzb-core",
  "dashnzb-engine",
+ "dashnzb-host",
  "reqwest",
  "serde_json",
  "tempfile",
@@ -643,6 +644,19 @@ dependencies = [
  "url",
  "uuid",
  "webpki-roots 0.26.11",
+]
+
+[[package]]
+name = "dashnzb-host"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "dashnzb-api",
+ "dashnzb-core",
+ "dashnzb-engine",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

@@ -5,6 +5,7 @@ members = [
     "crates/dashnzb-nntp",
     "crates/dashnzb-engine",
     "crates/dashnzb-api",
+    "crates/dashnzb-host",
     "crates/dashnzb-cli",
     "crates/dashnzb-testkit",
 ]
@@ -64,6 +65,7 @@ dashnzb-core = { path = "crates/dashnzb-core" }
 dashnzb-nntp = { path = "crates/dashnzb-nntp" }
 dashnzb-engine = { path = "crates/dashnzb-engine" }
 dashnzb-api = { path = "crates/dashnzb-api" }
+dashnzb-host = { path = "crates/dashnzb-host" }
 
 [profile.release]
 lto = "thin"

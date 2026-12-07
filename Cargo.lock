@@ -647,6 +647,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "dashnzb-ffi"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "dashnzb-api",
+ "dashnzb-engine",
+ "dashnzb-host",
+ "futures",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "dashnzb-host"
 version = "0.1.0"
 dependencies = [

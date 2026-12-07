@@ -6,6 +6,7 @@ members = [
     "crates/dashnzb-engine",
     "crates/dashnzb-api",
     "crates/dashnzb-host",
+    "crates/dashnzb-ffi",
     "crates/dashnzb-cli",
     "crates/dashnzb-testkit",
 ]

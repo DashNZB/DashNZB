@@ -19,6 +19,8 @@
 | `crates/dashnzb-nntp` | Async NNTP RFC 3977 protocol parser, SOCKS5 & HTTP CONNECT proxies, TLS client, pipelining, provider priority pool, bandwidth throttle |
 | `crates/dashnzb-engine` | Download & post-processing orchestrator, fault injection, `DASHNZB_*` script runner, watch scanner, RSS engine, Newznab indexer search, SMTP/Webhook/Script notifier |
 | `crates/dashnzb-api` | Axum HTTP API, auth & reverse-proxy trust checks, JSON/XML serializer, embedded Web UI |
+| `crates/dashnzb-host` | Shared serve lifecycle (config load, engine, optional HTTP server, restart/stop) used by the CLI and embedding hosts |
+| `crates/dashnzb-ffi` | C ABI and safe Rust API that run the engine inside native macOS/Windows clients |
 | `crates/dashnzb-cli` | Self-contained `dashnzb` CLI binary (`serve`, `init`, `migrate`, `diagnose`, `version`) |
 | `crates/dashnzb-testkit` | Offline deterministic fixtures, local NNTP/TLS, SOCKS5/HTTP proxy, HTTP, and SMTP simulators, black-box integration tests, and `proptest` fuzz suites |
 

@@ -12,7 +12,9 @@ use dashnzb_core::rar_recovery::{
 use dashnzb_core::state::{JobRecord, JobSource, JobStatus, StateStore};
 use dashnzb_engine::engine::{AddJobOptions, NzbEngine};
 use dashnzb_engine::fault::FaultInjector;
-use dashnzb_engine::postproc::{run_post_processing, Par2VolumeFetcher, PostProcResult};
+use dashnzb_engine::postproc::{
+    run_post_processing, Par2RecoveryFetchReport, Par2VolumeFetcher, PostProcResult,
+};
 use dashnzb_testkit::fixtures::{build_nzb_for_files, zip_entries};
 use dashnzb_testkit::mock_nntp::{MockNntpServer, MockNntpState};
 use std::io::Write;
@@ -28,8 +30,8 @@ impl Par2VolumeFetcher for NoopFetcher {
         &self,
         _target_set_id: [u8; 16],
         _needed_slices: usize,
-    ) -> Result<(usize, u64)> {
-        Ok((0, 0))
+    ) -> Result<Par2RecoveryFetchReport> {
+        Ok(Par2RecoveryFetchReport::default())
     }
 }
 

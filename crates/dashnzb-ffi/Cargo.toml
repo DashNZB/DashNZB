@@ -13,6 +13,7 @@ anyhow.workspace = true
 base64.workspace = true
 futures.workspace = true
 dashnzb-api.workspace = true
+dashnzb-core.workspace = true
 dashnzb-engine.workspace = true
 dashnzb-host.workspace = true
 serde.workspace = true

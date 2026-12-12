@@ -669,6 +669,7 @@ dependencies = [
  "futures",
  "globset",
  "jiff",
+ "libc",
  "parking_lot",
  "quick-xml",
  "regex",

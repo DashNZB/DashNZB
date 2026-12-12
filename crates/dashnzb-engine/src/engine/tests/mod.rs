@@ -1,6 +1,7 @@
 use super::*;
 use dashnzb_core::config::{NotificationChannel, NotificationChannelKind};
 
+mod async_disk_writer;
 mod ingest_categories;
 mod lifecycle_streaming;
 mod perf_telemetry_and_du_drain;

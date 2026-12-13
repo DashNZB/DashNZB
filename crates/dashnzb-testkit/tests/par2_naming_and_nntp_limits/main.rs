@@ -1,4 +1,5 @@
 mod auth_and_backup_limits;
+mod par2_alias_prefix_safety;
 
 use dashnzb_api::spawn_http_server;
 use dashnzb_core::config::{

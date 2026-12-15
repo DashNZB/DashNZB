@@ -64,13 +64,15 @@ use dashnzb_core::state::{
     StageLogEntry, StateStore, WarningEntry,
 };
 pub use dashnzb_core::storage::ArticleBufPoolStats;
-use dashnzb_core::storage::{FileAssembler, ResourceLimiter};
+use dashnzb_core::storage::{
+    DecodeMemoryBudget, DecodeMemoryPermit, FileAssembler, ResourceLimiter,
+};
 use dashnzb_core::yenc::{decode_yenc, YencFrame};
 use dashnzb_nntp::client::NntpConnection;
 use dashnzb_nntp::pool::{
-    DynamicWorkItem, FetchStreamOptions, FetchWorkItem, FetchWorkResult, PoolPipelineTelemetry,
-    ProviderAuthFailure, ProviderPool, ProviderWaitScope, RequiredServerFailure, StreamControl,
-    TemporaryProviderUnavailable,
+    AsyncDecodeBudget, DynamicWorkItem, FetchStreamOptions, FetchWorkItem, FetchWorkResult,
+    PoolPipelineTelemetry, ProviderAuthFailure, ProviderPool, ProviderWaitScope,
+    RequiredServerFailure, StreamControl, TemporaryProviderUnavailable,
 };
 use dashnzb_nntp::protocol::NntpError;
 use dashnzb_nntp::proxy::is_no_proxy;

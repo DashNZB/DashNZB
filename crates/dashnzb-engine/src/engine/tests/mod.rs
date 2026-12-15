@@ -3,6 +3,7 @@ use dashnzb_core::config::{NotificationChannel, NotificationChannelKind};
 use dashnzb_core::yenc::encode_yenc;
 
 mod async_disk_writer;
+mod download_budget_db_and_finalize;
 mod ingest_categories;
 mod lifecycle_streaming;
 mod mock_servers;

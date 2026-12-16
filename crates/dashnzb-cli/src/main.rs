@@ -6,9 +6,11 @@ use dashnzb_core::migrate::{
     import_legacy_history_json, import_legacy_ini_with_context, import_legacy_queue_json_detailed,
 };
 use dashnzb_core::state::StateStore;
+use dashnzb_core::SecretStore;
 use dashnzb_engine::engine::NzbEngine;
 use dashnzb_host::{load_or_default_config, serve, ServeOptions};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 #[cfg(all(target_os = "linux", target_env = "musl"))]
 #[global_allocator]
@@ -128,7 +130,11 @@ async fn main() -> Result<()> {
             let mut imported_queue_files = 0usize;
             let mut queue_warnings: Vec<String> = Vec::new();
             if history.is_some() || queue.is_some() {
-                let store = StateStore::open(cfg.admin_dir.join("dashnzb_state.db"))?;
+                let secret_store = Arc::new(SecretStore::open(&cfg.admin_dir)?);
+                let store = StateStore::open_with_secret_store(
+                    cfg.admin_dir.join("dashnzb_state.db"),
+                    secret_store,
+                )?;
                 if let Some(hist_path) = history {
                     let hist_raw = std::fs::read_to_string(&hist_path)?;
                     imported_history = import_legacy_history_json(&store, &hist_raw)?;

@@ -7,6 +7,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY .cargo ./.cargo
 COPY crates ./crates
 
+ARG DASHNZB_BUILD_COMMIT
 RUN cargo build --release --locked -p dashnzb-cli --bin dashnzb \
     && strip /src/target/release/dashnzb
 

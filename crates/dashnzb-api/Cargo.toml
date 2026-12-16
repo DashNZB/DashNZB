@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 axum.workspace = true
+futures.workspace = true
 jiff.workspace = true
 dashnzb-core.workspace = true
 dashnzb-engine.workspace = true

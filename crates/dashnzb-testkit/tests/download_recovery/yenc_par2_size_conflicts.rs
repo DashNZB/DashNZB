@@ -1,6 +1,4 @@
-mod common;
-
-use common::{make_nzb_file, nzb_doc_xml, EngineTestHarness};
+use crate::common::{make_nzb_file, nzb_doc_xml, EngineTestHarness};
 use dashnzb_core::config::{Config, PostProcessLevel};
 use dashnzb_core::nzb::{NzbFile, NzbSegment};
 use dashnzb_core::par2::{create_par2_set, load_par2_files, verify_par2_set};

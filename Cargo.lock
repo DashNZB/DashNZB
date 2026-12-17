@@ -591,6 +591,7 @@ dependencies = [
  "axum",
  "dashnzb-core",
  "dashnzb-engine",
+ "flate2",
  "futures",
  "jiff",
  "parking_lot",

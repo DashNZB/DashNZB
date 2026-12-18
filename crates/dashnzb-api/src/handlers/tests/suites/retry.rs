@@ -1,4 +1,4 @@
-use super::tests::{make_stored_zip, sample_nzb, test_history_record, TestApiHarness};
+use super::super::{make_stored_zip, sample_nzb, test_history_record, TestApiHarness};
 use dashnzb_core::config::{CategoryConfig, PostProcessLevel};
 use dashnzb_core::state::JobStatus;
 use dashnzb_engine::engine::AddJobOptions;

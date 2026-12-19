@@ -894,6 +894,7 @@ dependencies = [
  "quick-xml",
  "regex",
  "reqwest",
+ "rustix",
  "rustls",
  "rustls-pemfile",
  "serde",

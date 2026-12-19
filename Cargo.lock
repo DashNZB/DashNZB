@@ -897,6 +897,7 @@ dependencies = [
  "rustix",
  "rustls",
  "rustls-pemfile",
+ "semver",
  "serde",
  "serde_json",
  "tempfile",

@@ -936,9 +936,11 @@ dependencies = [
  "dashnzb-api",
  "dashnzb-core",
  "dashnzb-engine",
+ "socket2",
  "tempfile",
  "tokio",
  "tracing",
+ "uuid",
 ]
 
 [[package]]

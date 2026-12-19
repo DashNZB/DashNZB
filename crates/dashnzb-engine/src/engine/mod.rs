@@ -68,7 +68,7 @@ use dashnzb_core::config::{
     ProxyConfig, RssFeedConfig, ScheduleAction, ScheduleItem, ServerConfig, SortingRule,
     SECRET_MASK,
 };
-use dashnzb_core::dedup::{check_duplicate, smart_dedup_key, DupDecision};
+use dashnzb_core::dedup::{check_duplicate, DupDecision};
 use dashnzb_core::error::{NzbError, Result};
 use dashnzb_core::indexer_policy::{
     resolve_indexer_save, validate_indexer_url, IndexerFormInput, IndexerKeyIntent,

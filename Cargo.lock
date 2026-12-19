@@ -844,6 +844,7 @@ name = "dashnzb-core"
 version = "0.1.0"
 dependencies = [
  "aes 0.8.4",
+ "base64 0.22.1",
  "bzip2 0.5.2",
  "crc32fast",
  "deflate64",
@@ -874,6 +875,7 @@ dependencies = [
  "url",
  "uuid",
  "wide",
+ "x509-parser",
  "zip",
  "zstd",
 ]
@@ -892,6 +894,7 @@ dependencies = [
  "libc",
  "parking_lot",
  "quick-xml",
+ "rcgen 0.13.2",
  "regex",
  "reqwest",
  "rustix",

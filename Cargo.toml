@@ -9,6 +9,7 @@ members = [
     "crates/dashnzb-ffi",
     "crates/dashnzb-cli",
     "crates/dashnzb-testkit",
+    "crates/dashnzb-test-support",
 ]
 
 [workspace.package]
@@ -17,6 +18,7 @@ edition = "2021"
 license = "MIT"
 
 [workspace.dependencies]
+dashnzb-test-support = { path = "crates/dashnzb-test-support" }
 aes = "0.8"
 anyhow = "1"
 axum = { version = "0.7", features = ["multipart", "macros"] }

@@ -27,6 +27,7 @@ uuid.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
+dashnzb-test-support.workspace = true
 jiff.workspace = true
 dashnzb-api.workspace = true
 dashnzb-engine = { workspace = true, features = ["test-support"] }

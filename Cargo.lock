@@ -795,6 +795,7 @@ dependencies = [
  "base64 0.22.1",
  "dashnzb-core",
  "dashnzb-engine",
+ "dashnzb-test-support",
  "flate2",
  "futures",
  "hex",
@@ -847,6 +848,7 @@ dependencies = [
  "base64 0.22.1",
  "bzip2 0.5.2",
  "crc32fast",
+ "dashnzb-test-support",
  "deflate64",
  "flate2",
  "globset",
@@ -888,6 +890,7 @@ dependencies = [
  "crc32fast",
  "dashnzb-core",
  "dashnzb-nntp",
+ "dashnzb-test-support",
  "futures",
  "globset",
  "jiff",
@@ -923,6 +926,7 @@ dependencies = [
  "dashnzb-core",
  "dashnzb-engine",
  "dashnzb-host",
+ "dashnzb-test-support",
  "futures",
  "serde",
  "serde_json",
@@ -940,6 +944,7 @@ dependencies = [
  "dashnzb-api",
  "dashnzb-core",
  "dashnzb-engine",
+ "dashnzb-test-support",
  "if-addrs",
  "socket2",
  "tempfile",
@@ -955,6 +960,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "dashnzb-core",
+ "dashnzb-test-support",
  "jiff",
  "memchr",
  "parking_lot",
@@ -972,6 +978,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "dashnzb-test-support"
+version = "0.1.0"
+dependencies = [
+ "tokio",
+]
+
+[[package]]
 name = "dashnzb-testkit"
 version = "0.1.0"
 dependencies = [
@@ -983,6 +996,7 @@ dependencies = [
  "dashnzb-core",
  "dashnzb-engine",
  "dashnzb-nntp",
+ "dashnzb-test-support",
  "flate2",
  "hex",
  "jiff",

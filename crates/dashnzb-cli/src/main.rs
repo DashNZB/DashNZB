@@ -123,7 +123,7 @@ async fn main() -> Result<()> {
         port: None,
     }) {
         Commands::Version => {
-            println!("dashnzb {} (self-contained)", env!("CARGO_PKG_VERSION"),);
+            println!("{}", version_line());
             Ok(())
         }
         Commands::Init { output } => {
@@ -233,6 +233,7 @@ async fn main() -> Result<()> {
             let hist = engine.list_history(false, false, None, None)?;
             let out = serde_json::json!({
                 "version": env!("CARGO_PKG_VERSION"),
+                "commit": dashnzb_api::BUILD_COMMIT,
                 "api_version": dashnzb_api::handlers::API_VERSION,
                 "download_dir": cfg.download_dir,
                 "complete_dir": cfg.complete_dir,
@@ -280,6 +281,18 @@ async fn main() -> Result<()> {
             })
             .await
         }
+    }
+}
+
+/// `dashnzb <version> (<short commit>)`, so a bug report names the exact build.
+fn version_line() -> String {
+    match dashnzb_api::BUILD_COMMIT {
+        Some(commit) => format!(
+            "dashnzb {} ({})",
+            env!("CARGO_PKG_VERSION"),
+            &commit[..12.min(commit.len())]
+        ),
+        None => format!("dashnzb {}", env!("CARGO_PKG_VERSION")),
     }
 }
 

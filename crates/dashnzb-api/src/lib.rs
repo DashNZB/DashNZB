@@ -166,6 +166,11 @@ pub async fn healthz_handler(State(state): State<ApiState>) -> Response {
             StatusCode::SERVICE_UNAVAILABLE,
             r#"{"status":"shutting_down","service":"dashnzb"}"#,
         )
+    } else if state.engine.startup_repair_pending() {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            r#"{"status":"recovering","service":"dashnzb"}"#,
+        )
     } else {
         (StatusCode::OK, r#"{"status":"ok","service":"dashnzb"}"#)
     };

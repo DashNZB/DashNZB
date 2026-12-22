@@ -946,6 +946,7 @@ dependencies = [
  "dashnzb-engine",
  "dashnzb-test-support",
  "if-addrs",
+ "rusqlite",
  "socket2",
  "tempfile",
  "tokio",

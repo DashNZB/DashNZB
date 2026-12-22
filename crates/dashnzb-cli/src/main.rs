@@ -10,7 +10,7 @@ use dashnzb_core::migrate::{
 use dashnzb_core::state::StateStore;
 use dashnzb_core::SecretStore;
 use dashnzb_engine::engine::NzbEngine;
-use dashnzb_host::{load_or_default_config, serve, ServeOptions};
+use dashnzb_host::{load_or_default_config, serve, InstanceLock, ServeOptions};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -167,6 +167,7 @@ async fn main() -> Result<()> {
             let mut imported_queue_files = 0usize;
             let mut queue_warnings: Vec<String> = Vec::new();
             if history.is_some() || queue.is_some() {
+                let _lock = InstanceLock::acquire(&cfg.admin_dir)?;
                 let secret_store = Arc::new(SecretStore::open(&cfg.admin_dir)?);
                 let store = StateStore::open_with_secret_store(
                     cfg.admin_dir.join("dashnzb_state.db"),

@@ -12,6 +12,89 @@
 - **HTTP API, Web UI & Automation**: JSON/XML API, `apikey`/`nzbkey`/`config_lock`/`inet_exposure`, non-root `url_base` & `xff_trusted_hosts`, `scriptlog` API, `DASHNZB_*` script environment variables, watch folder, multi-feed RSS with ordered rules, built-in Newznab indexer search, multi-channel SMTP/Webhook/Script notifications, schedules, and legacy INI migration.
 - **MIT Licensed**: Clean-room implementation with permissive MIT/Apache-2.0/BSD/ISC/Zlib dependencies.
 
+## Quick start
+
+DashNZB 0.1 ships a container image for `linux/amd64` and `linux/arm64`, plus
+static Linux binaries for x86-64 and ARM64 on the
+[Releases](https://github.com/dashnzb/dashnzb/releases) page. On macOS and
+Windows, [build from source](#build--usage).
+
+### Docker
+
+```bash
+docker run -d --name dashnzb \
+  -p 8080:8080 \
+  -e PUID=1000 -e PGID=1000 \
+  -v /srv/dashnzb:/data \
+  --restart unless-stopped \
+  ghcr.io/dashnzb/dashnzb:latest
+docker logs dashnzb
+```
+
+Everything lives under `/data`: `dashnzb.toml`, the `admin/` state and logs,
+and by default the `incomplete/` and `complete/` download folders. Set `PUID`
+and `PGID` to the owner of the host folder. Without them DashNZB runs as root.
+
+### Linux binary
+
+```bash
+tar -xzf dashnzb-v0.1.0-x86_64-unknown-linux-musl.tar.gz
+./dashnzb --data-dir ~/dashnzb serve
+```
+
+The binary listens on `127.0.0.1:8080` until you change the address under
+**Config → General** or pass `--host 0.0.0.0`.
+
+### First sign-in
+
+On its first start DashNZB writes `dashnzb.toml` with a new random Admin API
+key and NZB key, and prints the Admin API key once to the console. For the
+container, that is `docker logs dashnzb`. The key is also saved as `api_key`
+in `dashnzb.toml`.
+
+Open `http://<host>:8080`, enter the key, and follow the setup wizard to add
+your news server. To sign in with a user name and password instead, set up a web
+login under **Config → General**. Rotate either key there at any time.
+
+If you upgrade from a build that used the old shared default keys, DashNZB keeps
+them working but shows a warning on every start until you rotate both.
+
+### Connecting Sonarr, Radarr and Prowlarr
+
+Add DashNZB as a **SABnzbd** download client with your host, port 8080 and the
+Admin API key. The **NZBGet** client type also works. See
+[NZBGet client compatibility](#nzbget-client-compatibility). When the apps run
+in other containers, mount the download folders at the same path in each
+container so imports can find finished files.
+
+### Disk space
+
+Leave free space of at least twice the size of the largest release you download.
+While archives are extracted, the downloaded parts and the extracted files both
+exist until cleanup. In one test, a 121 GiB release needed 242 GiB at its peak.
+
+### Moving from SABnzbd or NZBGet
+
+The setup wizard imports settings from `sabnzbd.ini` or `nzbget.conf`. To bring
+over the queue or history too, use the CLI with JSON from the SABnzbd API
+(`mode=queue&output=json` and `mode=history&output=json`), while DashNZB is
+stopped:
+
+```bash
+dashnzb migrate --ini sabnzbd.ini --output dashnzb.toml \
+  --queue queue.json --history history.json
+```
+
+See [Migration, routing and automation](#migration-routing-and-automation).
+
+### Privacy
+
+DashNZB collects no telemetry. It contacts your news servers, indexers and
+feeds, and any notification services you configure. Two features that reach
+the internet are off until you turn them on: the daily new release check, which
+asks `api.github.com` for the latest DashNZB release, and automatic Let's Encrypt
+certificates.
+
 ## Workspace Layout
 
 | Crate | Purpose |
@@ -34,7 +117,7 @@ cargo build --release --bin dashnzb
 # Run all unit, black-box integration, and property/fuzz tests
 cargo test --workspace
 
-# CLI usage
+# CLI usage (without --config or --data-dir, data goes to ./dashnzb_data)
 ./target/release/dashnzb init --output ./dashnzb.toml
 ./target/release/dashnzb serve --config ./dashnzb.toml
 ./target/release/dashnzb migrate --ini /path/to/legacy.ini --output ./dashnzb.toml
@@ -108,11 +191,7 @@ The popup’s **Recent downloads** shows recent and archived jobs together. The 
 
 For notifications on the machine hosting DashNZB, the Web UI also offers **Config → Notifications → OS Desktop Notification**.
 
-## Documentation
-
-- [Specification & Test Coverage Matrix](docs/SPEC_COVERAGE.md)
-- [Benchmarks & Resource Measurements](docs/BENCHMARKS.md)
-- [Dependency & License Inventory](docs/DEPENDENCIES.md)
+## Reference
 
 ### Scoped API clients
 

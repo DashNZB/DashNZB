@@ -2546,7 +2546,7 @@
             apiRequest("server_stats", {}, { channel: "server_stats" }).then((r) => {
               if (!r.stale && r.ok) state.serverStats = r.data;
             }),
-            apiRequest("status", {}, { channel: "status_lite" }).then((r) => {
+            apiRequest("fullstatus", {}, { channel: "status" }).then((r) => {
               if (!r.stale && r.ok && r.data.status) state.status = r.data.status;
             })
           );

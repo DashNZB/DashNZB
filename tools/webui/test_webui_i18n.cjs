@@ -1107,6 +1107,25 @@ test("wizard migration locks file input and options during apply while keeping p
   assert.match(getEl("panel-wizard").innerHTML, /Setup wizard \(step 3 of 3\)/);
 });
 
+test("server configuration loads pipeline rejection state from fullstatus", async () => {
+  const { window } = createWebUiHarness({
+    performance: { now: () => 0 },
+    async fetch(url) {
+      const mode = new URL(url, "http://localhost").searchParams.get("mode");
+      const pipeline = { pipeline_rejected: true, pipeline_blocked: true };
+      const data = mode === "fullstatus" ? { status: { servers: [{ pipeline }] } } : { queue: { slots: [] } };
+      return { ok: true, status: 200, text: async () => JSON.stringify(data) };
+    },
+  });
+  window.NZB_VIEWS_CONFIG = null;
+  window.NZB_VIEWS_MAIN = null;
+  const app = window.NZB_APP;
+  app.state.authStatus = "authenticated";
+  app.state.route = { tab: "config", configSection: "server" };
+  await app.refreshActiveView(true);
+  assert.equal(app.state.status.servers[0].pipeline.pipeline_blocked, true);
+});
+
 test("SSE bursts refresh only affected views and throttle expensive status requests", async () => {
   let now = 0;
   let stream;

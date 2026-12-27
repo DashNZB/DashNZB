@@ -686,11 +686,14 @@ async fn ssd_small_files_are_fetched_ahead_of_admission_within_handle_budget() {
     let eng_bg = Arc::<NzbEngine>::clone(&engine);
     let dl_task = tokio::spawn(async move { eng_bg.run_until_idle().await });
 
-    // Files 8.. are not admitted (the 8 gated files hold every handle permit), but their
-    // articles are requested ahead of time.
-    tokio::time::timeout(Duration::from_secs(10), srv.wait_for_hit(&mids[40][0]))
-        .await
-        .expect("articles of unadmitted small files must be fetched ahead");
+    // The gated files hold all 8 permits. Check how far requests reach, not a particular MID
+    // which could be queued behind a gated BODY on the same pipelined connection.
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        srv.wait_for_body_calls_at_least(41),
+    )
+    .await
+    .expect("articles of unadmitted small files must be fetched ahead");
     assert!(
         engine.open_handles_sem.available_permits() <= handle_permits,
         "look-ahead must never take handle permits"
@@ -836,7 +839,7 @@ async fn lookahead_with_understated_nzb_sizes_cannot_starve_failover_of_admitted
 async fn lookahead_replay_stays_within_the_blocking_decode_limit() {
     // One article per request turns off inline yEnc decode, so every result, replayed look-ahead
     // results included, is decoded on a blocking task. Files of 8 segments are stashed whole and
-    // replayed in bursts when admitted. The stream loop asserts (debug builds) that a burst never
+    // replayed in bursts when admitted. The stream loop asserts that a burst never
     // pushes more blocking decodes than decode_limit.
     let seg = 4096;
     let datas: Vec<Vec<u8>> = (0..40)
@@ -862,6 +865,9 @@ async fn lookahead_replay_stays_within_the_blocking_decode_limit() {
             cfg.storage_io_profile = StorageIoProfile::Ssd;
             cfg.max_open_file_handles = 8;
             cfg.articles_per_request = 1;
+            // Keep depth at one. Otherwise adaptive ramp-up can strand a look-ahead BODY
+            // behind a gate that we only release after the look-ahead has been served.
+            cfg.adaptive_pipeline = false;
         })
         .build();
 
@@ -871,9 +877,13 @@ async fn lookahead_replay_stays_within_the_blocking_decode_limit() {
     let eng_bg = Arc::<NzbEngine>::clone(&engine);
     let dl_task = tokio::spawn(async move { eng_bg.run_until_idle().await });
 
-    tokio::time::timeout(Duration::from_secs(10), srv.wait_for_hit(&mids[10][7]))
-        .await
-        .expect("articles of unadmitted files must be fetched ahead");
+    tokio::time::timeout(Duration::from_secs(10), async {
+        for mid in mids[8..11].iter().flatten() {
+            srv.wait_until_served(mid, 1).await;
+        }
+    })
+    .await
+    .expect("three complete unadmitted files must be fetched ahead");
     srv.release_all();
     tokio::time::timeout(Duration::from_secs(30), dl_task)
         .await

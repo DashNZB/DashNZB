@@ -1502,7 +1502,8 @@ impl NzbEngine {
                                         memory_permit,
                                     )
                                 }));
-                                debug_assert!(
+                                #[cfg(any(test, debug_assertions))]
+                                assert!(
                                     decode_tasks.len() <= decode_limit,
                                     "blocking decodes must stay within decode_limit"
                                 );

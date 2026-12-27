@@ -49,6 +49,22 @@ async fn explicit_pipeline_refusals_replay_or_fail_over_without_losing_articles(
             assert_eq!(status["primary"].target_depth, 1);
         } else {
             assert!(!result.provider_warnings.is_empty());
+            // A successful backup STAT is conclusive, a backup miss is not.
+            assert!(matches!(
+                pool.stat_article_checked(&ids[0], None, None).await,
+                StatCheckResult::Found
+            ));
+            for with_backup in [true, false] {
+                if !with_backup {
+                    assert!(pool.remove_server("backup"));
+                }
+                assert!(matches!(
+                    pool.stat_article_checked("<unknown@test>", None, None)
+                        .await,
+                    StatCheckResult::TemporaryError(NntpError::ProviderDeferred(_))
+                ));
+                assert_eq!(primary.stat_requests.load(Ordering::SeqCst), 0);
+            }
         }
     }
 }

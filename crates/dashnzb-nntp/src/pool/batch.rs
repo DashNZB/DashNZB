@@ -187,7 +187,7 @@ impl ProviderPool {
                 );
                 return StatCheckResult::TemporaryError(NntpError::AuthFailed(af.reason));
             }
-            return StatCheckResult::NotFound;
+            // Fall through to the inventory check below even when no STAT ran.
         }
         let mut last_limit_err: Option<NntpError> = None;
         let mut last_primary_auth_err: Option<NntpError> = None;
@@ -352,6 +352,25 @@ impl ProviderPool {
         }
         if let Some(err) = last_transport_err {
             return StatCheckResult::TemporaryError(err);
+        }
+        // No STAT was sent to a suspended provider. Only a confirmed 430 from
+        // another member of its shared inventory can establish absence there.
+        for provider in self
+            .providers
+            .lock()
+            .iter()
+            .filter(|p| p.pipeline_blocked())
+        {
+            let cfg = provider.config_snapshot();
+            if cfg.enabled
+                && ProviderRuntime::retention_matches(cfg.retention_days, post_date)
+                && !missing_groups.contains(&cfg.server_group)
+            {
+                return StatCheckResult::TemporaryError(NntpError::ProviderDeferred(format!(
+                    "Server '{}' suspended after rejecting pipelining",
+                    cfg.name
+                )));
+            }
         }
         StatCheckResult::NotFound
     }

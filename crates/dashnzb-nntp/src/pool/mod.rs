@@ -668,8 +668,8 @@ pub struct TemporaryProviderUnavailable {
     pub server_name: String,
     pub reason: String,
     pub retry_after_secs: u64,
-    /// When `true`, automatic retry rounds are exhausted (manual resume for `GlobalQueue`,
-    /// or terminal provider-unavailable failure for `JobOnly`).
+    /// With a zero delay the provider needs a configuration change and manual
+    /// resume, even for a single job. Timed waits have a bounded retry budget.
     pub manual_resume_required: bool,
     pub scope: ProviderWaitScope,
     /// Monotonic backoff wave identifier for this provider so multiple deferred jobs count at

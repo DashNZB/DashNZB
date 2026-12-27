@@ -16,6 +16,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::OwnedSemaphorePermit;
 
+pub(super) const PIPELINE_SUSPENDED: &str =
+    "Server rejected pipelining. Switch to Automatic in the server settings and save.";
+
 #[cfg(test)]
 pub(super) struct HpPreemptTestHook {
     hit_flag: std::sync::atomic::AtomicBool,
@@ -607,9 +610,7 @@ impl ProviderRuntime {
             return None;
         }
         if self.pipeline_blocked() {
-            return Some(
-                "Server rejected pipelining; change request mode or reload configuration".into(),
-            );
+            return Some(PIPELINE_SUSPENDED.into());
         }
         if let Some(reason) = self
             .health

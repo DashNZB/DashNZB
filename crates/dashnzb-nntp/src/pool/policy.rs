@@ -174,43 +174,46 @@ impl ProviderPool {
             .any(|p| p.is_healthy_enabled_other_than(exclude_name, now))
     }
 
-    // A configuration change is needed to resume a forced pipeline. Do not
-    // pause unrelated jobs when another enabled route is still usable.
-    pub(super) fn all_pipelines_suspended(
+    /// Called only after the live routes for this article have been exhausted.
+    /// An excluded or short-retention peer can still handle unrelated jobs.
+    /// Shared inventories confirmed missing by a 430 are already in `tried`.
+    pub(super) fn suspended_pipeline_wait(
         &self,
         post_date: Option<i64>,
         excluded: &HashSet<String>,
+        tried: &[String],
     ) -> Option<TemporaryProviderUnavailable> {
         let providers = self.providers.lock();
-        let mut suspended = None;
-        for p in providers.iter() {
-            let cfg = p.config_snapshot();
-            if !cfg.enabled {
-                continue;
-            }
+        let (server_name, success_epoch_at_failure) = providers.iter().find_map(|p| {
             if !p.pipeline_blocked() {
                 return None;
             }
-            if !excluded.contains(&cfg.name)
-                && ProviderRuntime::retention_matches(cfg.retention_days, post_date)
-            {
-                suspended = Some((cfg.name, p.success_epoch()));
-            }
-        }
-        suspended.map(
-            |(server_name, success_epoch_at_failure)| TemporaryProviderUnavailable {
-                server_name,
-                reason: "Server rejected pipelining; change request mode or reload configuration"
-                    .into(),
-                retry_after_secs: 0,
-                manual_resume_required: true,
-                scope: ProviderWaitScope::GlobalQueue,
-                wave_id: 0,
-                from_active_backoff: false,
-                success_epoch_at_failure,
-                single_retry_only: false,
-            },
-        )
+            let cfg = p.config_snapshot();
+            (cfg.enabled
+                && !excluded.contains(&cfg.name)
+                && !tried.contains(&cfg.name)
+                && ProviderRuntime::retention_matches(cfg.retention_days, post_date))
+            .then(|| (cfg.name, p.success_epoch()))
+        })?;
+        let scope = if providers
+            .iter()
+            .any(|p| !p.pipeline_blocked() && p.config_snapshot().enabled)
+        {
+            ProviderWaitScope::JobOnly
+        } else {
+            ProviderWaitScope::GlobalQueue
+        };
+        Some(TemporaryProviderUnavailable {
+            server_name,
+            reason: super::runtime::PIPELINE_SUSPENDED.into(),
+            retry_after_secs: 0,
+            manual_resume_required: true,
+            scope,
+            wave_id: 0,
+            from_active_backoff: false,
+            success_epoch_at_failure,
+            single_retry_only: false,
+        })
     }
 
     pub(super) fn wait_scope_for_provider(

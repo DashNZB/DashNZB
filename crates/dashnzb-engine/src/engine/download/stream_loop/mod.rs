@@ -1570,7 +1570,11 @@ impl NzbEngine {
                                     work_res.provider_id.clone()
                                 };
                                 let scope = self.pool.wait_scope_for_server_name(&srv);
-                                if scope == ProviderWaitScope::JobOnly {
+                                // ProviderDeferred already has per-article JobOnly scope
+                                // in the stream summary, even for a primary provider.
+                                if matches!(err, NntpError::ProviderDeferred(_))
+                                    || scope == ProviderWaitScope::JobOnly
+                                {
                                     // Keep draining all segments served by healthy providers in
                                     // this wave; defer only after the stream finishes naturally.
                                     if deferred_job_only_fallback.is_none() {

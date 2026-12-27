@@ -1,7 +1,7 @@
 use super::dynamic_queue::{
     emit_terminal_errors, requeue_dynamic_unsent, requeue_or_route_dynamic_item,
-    route_dynamic_after_provider_done, DynamicGroupState, DynamicQueuedItem, LimitEscalator,
-    NextDynamicGroup, TerminalErrorEntry,
+    route_dynamic_after_provider_done, DynamicGroupState, DynamicQueuedItem, NextDynamicGroup,
+    TerminalErrorEntry, WaitResolver,
 };
 use super::slots::DynamicGroupNotify;
 use super::{
@@ -202,7 +202,7 @@ impl<'a> DynamicWorkerCtx<'a> {
 
     fn undo_and_requeue_item(
         &self,
-        esc: LimitEscalator<'_>,
+        esc: WaitResolver<'_>,
         st: &mut DynamicGroupState,
         mut item: DynamicQueuedItem,
         attach_limit: Option<&TemporaryProviderUnavailable>,
@@ -227,7 +227,7 @@ impl<'a> DynamicWorkerCtx<'a> {
 
     fn requeue_collateral(
         &self,
-        esc: LimitEscalator<'_>,
+        esc: WaitResolver<'_>,
         st: &mut DynamicGroupState,
         collateral: Vec<DynamicQueuedItem>,
         attach_limit: Option<&TemporaryProviderUnavailable>,
@@ -240,6 +240,24 @@ impl<'a> DynamicWorkerCtx<'a> {
 }
 
 impl ProviderPool {
+    pub(super) fn article_wait_resolver<'a>(
+        &'a self,
+        ctx: &'a ArticleProviderContext,
+    ) -> impl Fn(
+        &DynamicQueuedItem,
+        Option<TemporaryProviderUnavailable>,
+    ) -> Option<TemporaryProviderUnavailable>
+           + 'a {
+        move |item, limit| match limit {
+            Some(tu) => Some(self.escalate_carried_limit_unavailable(tu)),
+            None => self.suspended_pipeline_wait(
+                item.post_date,
+                &ctx.excluded_servers,
+                &item.tried_providers,
+            ),
+        }
+    }
+
     pub(super) async fn requeue_unsent_and_emit(
         &self,
         ctx: &DynamicWorkerCtx<'_>,
@@ -247,7 +265,7 @@ impl ProviderPool {
         terminal_errors: &mut Vec<TerminalErrorEntry>,
         result_tx: &mpsc::Sender<FetchWorkResult>,
     ) -> bool {
-        let esc = |tu| self.escalate_carried_limit_unavailable(tu);
+        let esc = self.article_wait_resolver(ctx.article_ctx);
         requeue_dynamic_unsent(
             Some(&esc),
             ctx.shared,
@@ -288,7 +306,7 @@ impl ProviderPool {
                         }
                     }
                 }
-                let esc = |tu| self.escalate_carried_limit_unavailable(tu);
+                let esc = self.article_wait_resolver(ctx.article_ctx);
                 route_dynamic_after_provider_done(
                     Some(&esc),
                     &mut st,
@@ -385,7 +403,7 @@ impl ProviderPool {
         collateral.append(to_send);
 
         let total_accounted = usize::from(head.is_some()) + collateral.len();
-        let esc = |tu| self.escalate_carried_limit_unavailable(tu);
+        let esc = self.article_wait_resolver(ctx.article_ctx);
         let mut st = ctx.shared.lock();
         st.in_flight_total = st.in_flight_total.saturating_sub(total_accounted);
 
@@ -396,10 +414,14 @@ impl ProviderPool {
             ));
         }
         if blocked && !is_required {
-            if let Some(wait) = self.all_pipelines_suspended(
-                ctx.article_ctx.post_date,
-                &ctx.article_ctx.excluded_servers,
-            ) {
+            if let Some(wait) = self
+                .suspended_pipeline_wait(
+                    ctx.article_ctx.post_date,
+                    &ctx.article_ctx.excluded_servers,
+                    &[],
+                )
+                .filter(|tu| tu.scope == ProviderWaitScope::GlobalQueue)
+            {
                 st.alive_providers[p_idx] = false;
                 st.temporary_unavailable = Some(wait);
                 st.cancelled_out
@@ -584,10 +606,7 @@ impl ProviderPool {
                             )
                         };
                         let escalated_tu = if already_dead {
-                            st.group_limit_hit
-                                .clone()
-                                .or_else(|| st.temporary_unavailable.clone())
-                                .unwrap_or_else(build_escalated)
+                            st.carried_limit().cloned().unwrap_or_else(build_escalated)
                         } else {
                             build_escalated()
                         };
@@ -916,7 +935,10 @@ impl ProviderPool {
         }
         let mut attach_and_route = |st: &mut DynamicGroupState, mut item: DynamicQueuedItem| {
             item.done_providers[p_idx] = true;
-            item.push_tried_provider(srv_name);
+            // A pipeline refusal supplies no article or inventory result.
+            if !blocked {
+                item.push_tried_provider(srv_name);
+            }
             if is_auth_err {
                 if let Some(ref tu) = transient_sole_backup_tu {
                     if !item.has_healthy_response() && item.connection_limit_hit.is_none() {

@@ -466,7 +466,9 @@ impl EnginePar2Fetcher {
                         "PAR2 recovery segment deferred/limited",
                     );
                     let scope = self.pool.wait_scope_for_server_name(&srv);
-                    if scope == ProviderWaitScope::JobOnly {
+                    if matches!(res.outcome, Err(NntpError::ProviderDeferred(_)))
+                        || scope == ProviderWaitScope::JobOnly
+                    {
                         if deferred_par2_fallback.is_none() {
                             let epoch = self.pool.provider_success_epoch(&srv);
                             deferred_par2_fallback = Some((srv, reason.clone(), epoch));

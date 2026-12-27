@@ -233,17 +233,22 @@ impl ProviderPool {
             .collect();
 
         if prio_groups.is_empty() {
-            if let Some(tu) = self
-                .temporary_unavailable_from_backoff(
-                    options.post_date,
-                    &options.excluded_servers,
-                    None,
-                    true,
-                )
-                .or_else(|| {
-                    self.all_pipelines_suspended(options.post_date, &options.excluded_servers)
-                })
-            {
+            let auth = self.auth_failure_from_disabled_providers(
+                options.post_date,
+                &options.excluded_servers,
+                None,
+            );
+            let mut wait = self.temporary_unavailable_from_backoff(
+                options.post_date,
+                &options.excluded_servers,
+                None,
+                true,
+            );
+            if wait.is_none() && auth.is_none() {
+                wait =
+                    self.suspended_pipeline_wait(options.post_date, &options.excluded_servers, &[]);
+            }
+            if let Some(tu) = wait {
                 tracing::warn!(
                     component = "nntp",
                     server = %tu.server_name,
@@ -260,11 +265,7 @@ impl ProviderPool {
                 }
                 return summary;
             }
-            if let Some(af) = self.auth_failure_from_disabled_providers(
-                options.post_date,
-                &options.excluded_servers,
-                None,
-            ) {
+            if let Some(af) = auth {
                 tracing::warn!(
                     component = "nntp",
                     server = %af.server_name,
@@ -526,11 +527,7 @@ impl ProviderPool {
                                 break;
                             }
                             if carried_limit.is_none() {
-                                carried_limit = st
-                                    .group_limit_hit
-                                    .as_ref()
-                                    .or(st.temporary_unavailable.as_ref())
-                                    .cloned();
+                                carried_limit = st.carried_limit().cloned();
                             }
                             if carried_auth.is_none() {
                                 carried_auth = st
@@ -734,9 +731,7 @@ impl ProviderPool {
                             if done_providers.iter().any(|&done| !done) {
                                 if carried_limit.is_none() {
                                     carried_limit = st
-                                        .group_limit_hit
-                                        .as_ref()
-                                        .or(st.temporary_unavailable.as_ref())
+                                        .carried_limit()
                                         .filter(|tu| {
                                             !corrupt_ex.iter().any(|ex| ex == &tu.server_name)
                                                 && !retention_excluded
@@ -762,8 +757,15 @@ impl ProviderPool {
                         }
                         if let Some(w) = pending {
                             flush_batch_wakes(&mut batch_wakes);
-                            if let Some(tu) = carried_limit {
-                                let tu = feeder_pool.escalate_carried_limit_unavailable(tu);
+                            let wait = match carried_limit {
+                                Some(tu) => {
+                                    Some(feeder_pool.escalate_carried_limit_unavailable(tu))
+                                }
+                                None if carried_auth.is_none() => feeder_pool
+                                    .suspended_pipeline_wait(effective_date, corrupt_excluded, &[]),
+                                None => None,
+                            };
+                            if let Some(tu) = wait {
                                 if tu.scope == ProviderWaitScope::JobOnly && has_per_item_exclusion
                                 {
                                     {
@@ -1027,7 +1029,7 @@ impl ProviderPool {
                     }
                     zeroed
                 };
-                let esc = |tu| pool.escalate_carried_limit_unavailable(tu);
+                let esc = pool.article_wait_resolver(&article_ctx);
                 if any_zero_workers {
                     flush_group_stragglers(
                         Some(&esc),

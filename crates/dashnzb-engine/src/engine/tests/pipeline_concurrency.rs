@@ -647,6 +647,77 @@ async fn forced_pipeline_suspension_preserves_current_and_future_jobs_until_reco
 }
 
 #[tokio::test]
+async fn forced_pipeline_suspension_pauses_only_jobs_outside_backup_retention() {
+    use dashnzb_core::config::PipelineMode;
+    let (xml, mut bodies, _) = build_yenc_nzb("old", &[("old.bin", &[42; 8192], 128)]);
+    let (next, next_bodies) = build_single_yenc_nzb("older", "older.bin", b"older");
+    bodies.extend(next_bodies);
+    let server = MockNntpTestServer::builder(bodies)
+        .on_command(|ctx| {
+            if ctx.conn_idx() < 2 && ctx.cmd_upper().starts_with("BODY ") {
+                MockNntpHookOutcome::ReplyAndClose(b"502 Pipelined commands rejected\r\n".to_vec())
+            } else {
+                MockNntpHookOutcome::Continue
+            }
+        })
+        .spawn()
+        .await;
+    let (fresh, fresh_bodies) = NzbFixtureBuilder::new("fresh")
+        .add_file(
+            NzbFileSpec::new("fresh.bin", b"fresh", 5)
+                .date(Timestamp::now().as_second() - 86_400)
+                .unframed_single_part(),
+        )
+        .build()
+        .into_xml_and_bodies();
+    let backup = MockNntpTestServer::builder(fresh_bodies).spawn().await;
+    let mut cfg = server.sim_server("forced", 0, 1);
+    cfg.pipeline_mode = Some(PipelineMode::Pipelined);
+    cfg.articles_per_request = Some(4);
+    let mut short = backup.sim_server("short", 1, 1);
+    short.retention_days = 15;
+    let engine = TestEngine::builder()
+        .pre_check(true)
+        .add_server(cfg.clone())
+        .add_server(short)
+        .configure(|c| c.fail_hopeless_jobs = true)
+        .build();
+    let mut ids = Vec::new();
+    for (name, xml) in [("old", xml), ("older", next)] {
+        let id = engine
+            .add_simple_and_run_idle(
+                &format!("{name}.nzb"),
+                xml,
+                name,
+                PostProcessLevel::Download,
+            )
+            .await;
+        let job = engine.job(&id);
+        assert_eq!(job.status, JobStatus::Paused, "{}", job.fail_message);
+        assert!(job.paused && job.fail_message.contains("Switch to Automatic"));
+        assert!(!engine.is_global_paused());
+        assert!(!engine.is_job_provider_deferred(&id));
+        assert!(engine.get_history_item(&id).unwrap().is_none());
+        assert_eq!(backup.body_calls(), 0);
+        ids.push(id);
+    }
+    let recent = engine
+        .add_simple_and_run_idle("fresh.nzb", fresh, "Fresh", PostProcessLevel::Download)
+        .await;
+    engine.assert_completed(&recent);
+    assert_eq!(backup.body_calls(), 1);
+    cfg.pipeline_mode = Some(PipelineMode::Auto);
+    engine.upsert_server(cfg);
+    for id in &ids {
+        assert!(engine.resume_job(id).unwrap());
+    }
+    engine.run_until_idle().await.unwrap();
+    for id in ids {
+        engine.assert_completed(&id);
+    }
+}
+
+#[tokio::test]
 async fn pre_check_sampling_threshold_and_advisory_mode() {
     for (threshold, abort, expected) in [
         (0., true, 1),

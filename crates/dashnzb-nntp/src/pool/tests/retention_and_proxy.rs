@@ -398,6 +398,92 @@ async fn test_fetch_stream_by_file_bogus_old_date_fallback_and_retention_promote
 }
 
 #[tokio::test]
+async fn suspended_pipeline_wait_respects_files_exclusions_and_shared_inventory() {
+    use dashnzb_core::config::PipelineMode;
+    let (port, _server) = spawn_mock_nntp(MockServerState::new(HashMap::from([(
+        "<fresh@test>".into(),
+        b"fresh-body\r\n".to_vec(),
+    )])))
+    .await;
+    let mut long = make_server_cfg("long", port, 0, 1, 4);
+    long.pipeline_mode = Some(PipelineMode::Pipelined);
+    long.server_group = 1;
+    let mut short = make_server_cfg("short", port, 1, 1, 2);
+    short.retention_days = 30;
+    let pool = Arc::new(ProviderPool::new(
+        vec![long, short.clone()],
+        ProxyConfig::default(),
+        2,
+        1,
+        0,
+        &[],
+    ));
+    let primary = pool.providers.lock()[0].clone();
+    let generation = primary.conn_generation();
+    assert!(primary.retry_pipeline_refusal(generation));
+    assert!(!primary.retry_pipeline_refusal(generation));
+    assert!(primary.pipeline_blocked());
+    let now = Timestamp::now().as_second();
+    let fresh = Some(now - 86_400);
+    let old = Some(now - 200 * 86_400);
+    let (results, summary) = collect_dynamic_by_file(
+        &pool,
+        vec![
+            (make_dyn_item(0, "<old@test>"), old),
+            (
+                make_dyn_item_excluding(1, "<excluded@test>", vec!["short".into()]),
+                fresh,
+            ),
+            (make_dyn_item(2, "<fresh@test>"), fresh),
+            (make_dyn_item(3, "<unknown@test>"), fresh),
+            (
+                make_dyn_item_excluding(4, "<unknown@test>", vec!["long".into()]),
+                fresh,
+            ),
+        ],
+        FetchStreamOptions {
+            post_date: fresh,
+            ..Default::default()
+        },
+    )
+    .await;
+    assert!(summary.cancelled_items.is_empty());
+    let wait = summary.temporary_unavailable.unwrap();
+    assert_eq!(wait.server_name, "long");
+    assert_eq!(wait.scope, ProviderWaitScope::JobOnly);
+    assert!(wait.manual_resume_required);
+    assert_eq!(wait.retry_after_secs, 0);
+    let outcomes: HashMap<_, _> = results.into_iter().map(|r| (r.id, r.outcome)).collect();
+    for idx in [0, 1, 3] {
+        assert!(
+            matches!(outcomes[&idx], Err(NntpError::ProviderDeferred(_))),
+            "{outcomes:?}"
+        );
+    }
+    assert_eq!(outcomes[&2].as_deref().unwrap(), b"fresh-body\r\n");
+    assert!(matches!(outcomes[&4], Err(NntpError::ArticleNotFound)));
+
+    let ids = ["<unknown@test>".to_string()];
+    let excluded = pool
+        .fetch_batch_excluding(&ids, None, fresh, &HashSet::from(["short".into()]))
+        .await;
+    assert_eq!(
+        excluded.temporary_unavailable.unwrap().scope,
+        ProviderWaitScope::JobOnly
+    );
+    // A 430 from a server sharing the suspended provider's inventory is conclusive.
+    short.server_group = 1;
+    pool.upsert_server(short);
+    let missing = pool.fetch_batch(&ids, None, fresh).await;
+    assert!(primary.pipeline_blocked());
+    assert!(missing.temporary_unavailable.is_none());
+    assert!(matches!(
+        missing.results[0],
+        Err(NntpError::ArticleNotFound)
+    ));
+}
+
+#[tokio::test]
 async fn test_apply_network_config_and_upsert_server_drain_idle_reset_auth_and_resize_slots() {
     let bodies = HashMap::from([("<warm@test>".to_string(), b"warm-body\r\n".to_vec())]);
     let (port, _srv) = spawn_mock_nntp(MockServerState::new(bodies)).await;

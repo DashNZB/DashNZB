@@ -154,6 +154,24 @@ impl NzbEngine {
     ) -> Result<bool> {
         let retry_secs = tu.retry_after_secs.max(1);
         if tu.scope == ProviderWaitScope::JobOnly {
+            // A suspended pipeline needs a settings change. Retrying on the
+            // limit timer would spend the job's budget without making a request.
+            if tu.manual_resume_required && tu.retry_after_secs == 0 {
+                let msg = format!(
+                    "Provider '{}': {} (manual resume required)",
+                    tu.server_name, tu.reason
+                );
+                job.status = JobStatus::Paused;
+                job.paused = true;
+                job.fail_message = msg.clone();
+                self.record_provider_warnings_for_job(job, &[msg]);
+                self.store.update_job_progress(job)?;
+                self.paused_jobs.lock().insert(job.nzo_id.clone());
+                self.deferred_jobs.lock().remove(&job.nzo_id);
+                self.deferred_job_rounds.lock().remove(&job.nzo_id);
+                self.notify_queue();
+                return Ok(false);
+            }
             let current_pending = self.count_pending_segments_for_job(&job.nzo_id);
             let job_rounds = {
                 let mut map = self.deferred_job_rounds.lock();

@@ -150,6 +150,15 @@ impl DynamicGroupState {
             .any(|(&alive, &done)| alive && !done)
     }
 
+    // An article-specific pipeline pause must be re-evaluated for each
+    // file's retention, exclusions and shared inventory, never inherited.
+    pub(super) fn carried_limit(&self) -> Option<&TemporaryProviderUnavailable> {
+        self.group_limit_hit
+            .as_ref()
+            .or(self.temporary_unavailable.as_ref())
+            .filter(|tu| !(tu.manual_resume_required && tu.retry_after_secs == 0))
+    }
+
     fn has_blocking_temporary_unavailable(&self) -> bool {
         self.temporary_unavailable
             .as_ref()
@@ -464,14 +473,19 @@ pub(super) async fn wait_for_permit_or_stream_done(
     }
 }
 
-pub(super) type LimitEscalator<'a> =
-    Option<&'a (dyn Fn(TemporaryProviderUnavailable) -> TemporaryProviderUnavailable + Sync)>;
+pub(super) type WaitResolver<'a> = Option<
+    &'a (dyn Fn(
+        &DynamicQueuedItem,
+        Option<TemporaryProviderUnavailable>,
+    ) -> Option<TemporaryProviderUnavailable>
+             + Sync),
+>;
 
 /// Re-enqueue `item` at the front of this group's queue only if an untried alive provider
 /// still exists in this group; otherwise inherit any applicable group-level limit/auth
 /// provenance and immediately route via `route_dynamic_after_provider_done`.
 pub(super) fn requeue_or_route_dynamic_item(
-    escalate_limit: LimitEscalator<'_>,
+    resolve_wait: WaitResolver<'_>,
     st: &mut DynamicGroupState,
     mut item: DynamicQueuedItem,
     downstream_groups: &[NextDynamicGroup],
@@ -488,17 +502,13 @@ pub(super) fn requeue_or_route_dynamic_item(
         st.queue.push_front(item);
         return;
     }
-    let group_limit = st
-        .group_limit_hit
-        .clone()
-        .or_else(|| st.temporary_unavailable.clone());
+    let group_limit = st.carried_limit();
     let group_auth = st
         .group_auth_hit
         .clone()
         .or_else(|| st.auth_failure.clone());
     if item.connection_limit_hit.is_none() {
         item.connection_limit_hit = group_limit
-            .as_ref()
             .filter(|tu| !item.is_provider_excluded(&tu.server_name))
             .cloned();
     }
@@ -512,7 +522,7 @@ pub(super) fn requeue_or_route_dynamic_item(
     // `tried_providers` (untried providers aren't falsely marked as tried).
     item.done_providers.fill(true);
     route_dynamic_after_provider_done(
-        escalate_limit,
+        resolve_wait,
         st,
         item,
         downstream_groups,
@@ -523,7 +533,7 @@ pub(super) fn requeue_or_route_dynamic_item(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn requeue_dynamic_unsent(
-    escalate_limit: LimitEscalator<'_>,
+    resolve_wait: WaitResolver<'_>,
     shared: &Mutex<DynamicGroupState>,
     p_idx: usize,
     to_send: &mut Vec<DynamicQueuedItem>,
@@ -540,7 +550,7 @@ pub(super) fn requeue_dynamic_unsent(
     for mut q in to_send.drain(..).rev() {
         q.attempts_by_provider[p_idx] = q.attempts_by_provider[p_idx].saturating_sub(1);
         requeue_or_route_dynamic_item(
-            escalate_limit,
+            resolve_wait,
             &mut st,
             q,
             downstream_groups,
@@ -552,7 +562,7 @@ pub(super) fn requeue_dynamic_unsent(
 }
 
 pub(super) async fn flush_group_stragglers(
-    escalate_limit: LimitEscalator<'_>,
+    resolve_wait: WaitResolver<'_>,
     shared: &Mutex<DynamicGroupState>,
     downstream_groups: &[NextDynamicGroup],
     result_tx: &mpsc::Sender<FetchWorkResult>,
@@ -575,7 +585,7 @@ pub(super) async fn flush_group_stragglers(
                 continue;
             }
             requeue_or_route_dynamic_item(
-                escalate_limit,
+                resolve_wait,
                 &mut st,
                 item,
                 downstream_groups,
@@ -700,7 +710,7 @@ pub(super) async fn pop_or_wait_dynamic_work(
 }
 
 pub(super) fn route_dynamic_after_provider_done(
-    escalate_limit: LimitEscalator<'_>,
+    resolve_wait: WaitResolver<'_>,
     st: &mut DynamicGroupState,
     mut item: DynamicQueuedItem,
     downstream_groups: &[NextDynamicGroup],
@@ -755,9 +765,7 @@ pub(super) fn route_dynamic_after_provider_done(
         if done_providers.iter().any(|&done| !done) {
             if carried_limit.is_none() {
                 carried_limit = nst
-                    .group_limit_hit
-                    .as_ref()
-                    .or(nst.temporary_unavailable.as_ref())
+                    .carried_limit()
                     .filter(|tu| !item.is_provider_excluded(&tu.server_name))
                     .cloned();
             }
@@ -772,10 +780,14 @@ pub(super) fn route_dynamic_after_provider_done(
         }
     }
 
-    if let Some(mut tu) = carried_limit {
-        if let Some(esc) = escalate_limit {
-            tu = esc(tu);
+    // A disabled provider never answered this article. Recheck only at
+    // exhaustion, after trying every live fallback, including sibling tiers.
+    if let Some(resolve) = resolve_wait {
+        if carried_limit.is_some() || carried_auth.is_none() {
+            carried_limit = resolve(&item, carried_limit);
         }
+    }
+    if let Some(tu) = carried_limit {
         // An earlier or intermediate provider was skipped due to temporary concurrent limits
         // or auth-backend outage and no alive fallback could supply the article: keep this
         // segment retryable instead of emitting a terminal ArticleNotFound.

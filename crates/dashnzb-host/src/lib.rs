@@ -168,7 +168,8 @@ pub async fn serve(
     let mut first_run = true;
     tokio::pin!(stop);
     loop {
-        let (cfg, created) = load_or_create_config(&opts.config_path, &opts.data_dir)?;
+        let (cfg, created) =
+            load_or_create_config(&opts.config_path, &opts.data_dir, &mut instance_lock)?;
         let effective_host = opts.host.as_deref().unwrap_or(&cfg.host);
         let effective_port = opts.port.unwrap_or(cfg.port);
         let logging_rt = dashnzb_core::logging::init_global_logging(
@@ -182,14 +183,6 @@ pub async fn serve(
         let log_to_file = cfg.logging.log_to_file;
         let log_level_label =
             dashnzb_core::logging::log_level_name(cfg.logging.clamped_log_level());
-        if instance_lock
-            .as_ref()
-            .is_none_or(|held| held.dir() != cfg.admin_dir)
-        {
-            // Release the old directory first; a restart may point at a new one.
-            drop(instance_lock.take());
-            instance_lock = Some(InstanceLock::acquire(&cfg.admin_dir)?);
-        }
         if cfg.wait_for_dfolder {
             tokio::select! {
                 _ = &mut stop => {
@@ -345,19 +338,49 @@ const PUBLIC_DEFAULT_KEY_WARNING: &str = "The Admin API key or the NZB key is st
 
 /// Load `config_path`, or on first start create it under `data_dir` with new random
 /// keys. Returns whether the file was created.
-fn load_or_create_config(config_path: &Path, data_dir: &Path) -> Result<(Config, bool)> {
-    if config_path.exists() {
-        return Ok((Config::load_toml(config_path)?, false));
+fn load_or_create_config(
+    config_path: &Path,
+    data_dir: &Path,
+    instance_lock: &mut Option<InstanceLock>,
+) -> Result<(Config, bool)> {
+    let mut lock_dir = |dir: &Path| -> Result<()> {
+        if instance_lock.as_ref().is_none_or(|held| held.dir() != dir) {
+            // Release the old directory first; a restart may point at a new one.
+            drop(instance_lock.take());
+            *instance_lock = Some(InstanceLock::acquire(dir)?);
+        }
+        Ok(())
+    };
+    if !config_path.try_exists()? {
+        let mut cfg = Config::with_base_dir(data_dir);
+        lock_dir(&cfg.admin_dir)?;
+        cfg.replace_public_default_keys();
+        if publish_initial_config(config_path, &cfg).map_err(|e| {
+            anyhow::anyhow!(
+                "Could not save the new configuration at {}: {e}",
+                config_path.display()
+            )
+        })? {
+            return Ok((cfg, true));
+        }
     }
-    let mut cfg = Config::with_base_dir(data_dir);
-    cfg.replace_public_default_keys();
-    cfg.save_toml(config_path).map_err(|e| {
-        anyhow::anyhow!(
-            "Could not save the new configuration at {}: {e}",
-            config_path.display()
-        )
-    })?;
-    Ok((cfg, true))
+    let cfg = Config::load_toml(config_path)?;
+    lock_dir(&cfg.admin_dir)?;
+    Ok((cfg, false))
+}
+
+// Two hosts may share --config but start with different default state
+// directories. Publish a complete, private file only if the path is still free.
+fn publish_initial_config(path: &Path, cfg: &Config) -> Result<bool> {
+    let parent = path.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(parent)?;
+    let staged = tempfile::NamedTempFile::new_in(parent)?.into_temp_path();
+    cfg.save_toml(&staged)?;
+    match staged.persist_noclobber(path) {
+        Ok(()) => Ok(true),
+        Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// Tell the person who started DashNZB how to sign in. Printed to the console only,
@@ -529,6 +552,55 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().contains("already using"), "{err:#}");
         assert!(!cfg.admin_dir.join("dashnzb_state.db").exists());
+    }
+
+    #[test]
+    fn first_start_does_not_write_config_for_a_locked_state_directory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("settings.toml");
+        let cfg = Config::with_base_dir(tmp.path());
+        let _running = InstanceLock::acquire(&cfg.admin_dir).unwrap();
+        let result = load_or_create_config(&path, tmp.path(), &mut None);
+        assert!(result.unwrap_err().to_string().contains("already using"));
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn competing_initial_configs_publish_one_complete_key_pair() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("settings.toml");
+        let barrier = std::sync::Barrier::new(8);
+        let attempts = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..8)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let mut cfg = Config::with_base_dir(tmp.path());
+                        cfg.replace_public_default_keys();
+                        barrier.wait();
+                        let created = publish_initial_config(&path, &cfg).unwrap();
+                        let saved = Config::load_toml(&path).unwrap();
+                        (
+                            created,
+                            (cfg.api_key, cfg.nzb_key),
+                            (saved.api_key, saved.nzb_key),
+                        )
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        let saved = Config::load_toml(&path).unwrap();
+        assert!(!saved.uses_public_default_key());
+        assert_eq!(attempts.iter().filter(|a| a.0).count(), 1);
+        let keys = (saved.api_key, saved.nzb_key);
+        for (created, proposed, observed) in attempts {
+            assert_eq!(created, proposed == keys);
+            assert!(observed == keys);
+        }
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 1);
     }
 
     #[tokio::test]

@@ -383,13 +383,13 @@ impl ProviderRuntime {
             return false;
         }
         let now = Instant::now();
-        if !self
-            .last_rejection
-            .lock()
-            .replace(now)
-            .is_some_and(|prev| now.duration_since(prev) <= Duration::from_secs(60))
-        {
+        let Some(previous) = self.last_rejection.lock().replace(now) else {
             return true;
+        };
+        if now.duration_since(previous) > Duration::from_secs(60) {
+            // An expired observation starts another detection window, but not
+            // another free replay. Charge this failure to normal article retries.
+            return false;
         }
         if cfg.pipeline_mode == Some(PipelineMode::Pipelined) {
             self.pipeline_blocked.store(true, Ordering::Release);
@@ -1011,6 +1011,21 @@ mod tests {
     use tokio::net::TcpListener;
     use tokio::sync::{mpsc, Notify};
     use tokio_rustls::TlsAcceptor;
+
+    #[test]
+    fn slow_pipeline_refusals_cannot_renew_the_free_replay() {
+        let runtime = ProviderRuntime::new(ServerConfig::default(), None);
+        let generation = runtime.conn_generation();
+        assert!(runtime.retry_pipeline_refusal(generation));
+        for _ in 0..3 {
+            *runtime.last_rejection.lock().as_mut().unwrap() -= Duration::from_secs(61);
+            assert!(!runtime.retry_pipeline_refusal(generation));
+            assert!(!runtime.pipeline_status().pipeline_rejected);
+        }
+        // A second refusal within the newest window still switches to sequential.
+        assert!(runtime.retry_pipeline_refusal(generation));
+        assert_eq!(runtime.target_pipeline_depth(), 1);
+    }
 
     #[test]
     fn pipeline_refusals_are_scoped_to_the_current_provider_generation() {

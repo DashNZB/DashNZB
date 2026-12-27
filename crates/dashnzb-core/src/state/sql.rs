@@ -493,7 +493,7 @@ impl<'a> EncodedJob<'a> {
         }
     }
 
-    fn full_params(&self) -> [&dyn rusqlite::ToSql; 30] {
+    fn full_params<'b>(&'b self, queue_order: Option<&'b i64>) -> [&'b dyn rusqlite::ToSql; 30] {
         let p = &self.progress;
         [
             &p.job.nzo_id,
@@ -515,7 +515,7 @@ impl<'a> EncodedJob<'a> {
             &p.job.failure_url,
             &self.work_dir,
             &p.final_dir,
-            &p.job.queue_order,
+            queue_order.unwrap_or(&p.job.queue_order),
             &p.job.created_at,
             &p.job.completed_at,
             &p.bytes_total,
@@ -531,13 +531,22 @@ impl<'a> EncodedJob<'a> {
 }
 
 pub(super) fn insert_job_row(conn: &Connection, enc: &EncodedJob<'_>) -> Result<()> {
+    insert_job_row_at(conn, enc, None)
+}
+
+pub(super) fn insert_job_row_at(
+    conn: &Connection,
+    enc: &EncodedJob<'_>,
+    queue_order: Option<i64>,
+) -> Result<()> {
     let sql = format!(
         "INSERT INTO jobs ({JOB_SELECT_COLS}, nzb_xml) VALUES (
             ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
             ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, NULL
         )"
     );
-    conn.execute(&sql, enc.full_params()).map_err(db_err)?;
+    conn.execute(&sql, enc.full_params(queue_order.as_ref()))
+        .map_err(db_err)?;
     Ok(())
 }
 
@@ -553,7 +562,7 @@ pub(super) fn replace_fetching_job_row(conn: &Connection, enc: &EncodedJob<'_>) 
             pre_check_done = ?27, duplicate_of = ?28, published = ?29, stage_log_json = ?30,
             nzb_xml = NULL
          WHERE nzo_id = ?1 AND status = 'Fetching'",
-        enc.full_params(),
+        enc.full_params(None),
     )
     .map_err(db_err)?;
     Ok(())

@@ -407,23 +407,18 @@ impl StateStore {
             }
             Err(err) => return Err(err),
         };
+        let mut batch = jobs::OrphanBatch::default();
         for orphan in orphans {
-            if self.is_work_dir_owned(&orphan, None)? {
-                continue;
-            }
             let nzb_path = orphan.join("__dashnzb_job.nzb");
             if nzb_path.exists() {
                 if let Ok(bytes) = std::fs::read(&nzb_path) {
                     if let Ok(parsed) = crate::nzb::parse_nzb(&bytes, true) {
-                        if self.is_work_dir_owned(&orphan, None)? {
-                            continue;
-                        }
                         let resolved =
                             self.resolve_orphan_metadata(&orphan, &nzb_path, &parsed.document)?;
-                        let order = self.next_queue_order()?;
-                        let rec = build_orphan_job_record(&orphan, resolved, &parsed, order);
-                        self.insert_job(&rec, &parsed.document)?;
-                        report.recovered_orphans.push(rec.nzo_id);
+                        let rec = build_orphan_job_record(&orphan, resolved, &parsed, 0);
+                        if self.insert_orphan(&rec, &parsed.document, &mut batch)? {
+                            report.recovered_orphans.push(rec.nzo_id);
+                        }
                     }
                 }
             } else {

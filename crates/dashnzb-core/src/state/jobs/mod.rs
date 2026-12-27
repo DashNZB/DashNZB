@@ -16,6 +16,59 @@ use super::sql::{
 };
 use super::*;
 
+// total_changes tracks local writes, data_version tracks other SQLite connections.
+// Advance only our local counter after each successful import. Any intervening
+// write invalidates the snapshot and forces an ownership check under the writer.
+#[derive(Default)]
+pub(super) struct OrphanBatch {
+    revision: Option<(u64, i64)>,
+    owned: std::collections::HashSet<PathBuf>,
+    next_order: i64,
+}
+
+impl OrphanBatch {
+    fn refresh(&mut self, conn: &Connection) -> Result<()> {
+        let version: i64 = conn
+            .query_row("PRAGMA data_version", [], |r| r.get(0))
+            .map_err(db_err)?;
+        let revision = (conn.total_changes(), version);
+        if self.revision == Some(revision) {
+            return Ok(());
+        }
+        self.owned.clear();
+        for owner in work_dir_owners(conn)? {
+            self.owned.extend(sql::job_owned_work_dirs(&owner));
+        }
+        self.next_order = next_order(conn)?;
+        self.revision = Some(revision);
+        Ok(())
+    }
+}
+
+fn next_order(conn: &Connection) -> Result<i64> {
+    let max: Option<i64> = conn
+        .query_row("SELECT MAX(queue_order) FROM jobs", [], |r| r.get(0))
+        .map_err(db_err)?;
+    Ok(max.unwrap_or(0) + 1)
+}
+
+fn work_dir_owners(conn: &Connection) -> Result<Vec<JobRecord>> {
+    let sql = format!(
+        "SELECT {JOB_SELECT_COLS} FROM jobs
+         WHERE status NOT IN ('Completed','Deleted') OR (status='Deleted' AND published=0)
+         ORDER BY priority DESC, queue_order ASC"
+    );
+    query_rows(conn, &sql, [], row_to_job)
+}
+
+#[derive(Default)]
+struct EnqueueOptions<'a> {
+    source: Option<&'a str>,
+    auto_sort: &'a str,
+    rank: Option<(&'a str, i32, crate::config::DupeMode)>,
+    repair: Option<(&'a mut OrphanBatch, PathBuf)>,
+}
+
 fn has_active_content_hash(conn: &Connection, hash: &str) -> Result<bool> {
     conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM jobs WHERE status NOT IN ('Completed','Failed','Deleted')
@@ -65,8 +118,42 @@ impl StateStore {
         auto_sort: &str,
         rank: Option<(&str, i32, crate::config::DupeMode)>,
     ) -> Result<bool> {
+        self.enqueue(
+            job,
+            nzb,
+            EnqueueOptions {
+                source,
+                auto_sort,
+                rank,
+                repair: None,
+            },
+        )
+    }
+
+    pub(super) fn insert_orphan(
+        &self,
+        job: &JobRecord,
+        nzb: &NzbDocument,
+        batch: &mut OrphanBatch,
+    ) -> Result<bool> {
+        self.enqueue(
+            job,
+            nzb,
+            EnqueueOptions {
+                repair: Some((batch, sql::normalize_work_dir_path(&job.work_dir))),
+                ..Default::default()
+            },
+        )
+    }
+
+    fn enqueue(
+        &self,
+        job: &JobRecord,
+        nzb: &NzbDocument,
+        options: EnqueueOptions<'_>,
+    ) -> Result<bool> {
         let mut created = Vec::new();
-        let result = self.prepare_and_insert_job(job, nzb, source, auto_sort, rank, &mut created);
+        let result = self.prepare_and_insert_job(job, nzb, options, &mut created);
         // The transaction and writer guard have both been dropped here.
         if !matches!(result, Ok(true)) {
             self.reclaim_unreferenced_secret_refs(&created);
@@ -78,9 +165,7 @@ impl StateStore {
         &self,
         job: &JobRecord,
         nzb: &NzbDocument,
-        source: Option<&str>,
-        auto_sort: &str,
-        rank: Option<(&str, i32, crate::config::DupeMode)>,
+        options: EnqueueOptions<'_>,
         created: &mut Vec<String>,
     ) -> Result<bool> {
         let protected_pw = self.protect_password_for_db(job.password.as_deref())?;
@@ -100,6 +185,12 @@ impl StateStore {
             Some(created),
         )?;
         let encoded = payload::encode(&nzb_xml)?;
+        let EnqueueOptions {
+            source,
+            rank,
+            auto_sort,
+            mut repair,
+        } = options;
         let enc = EncodedJob::new(job, protected_pw);
         let mut conn = self.conn.lock();
         if let Some(id) = source {
@@ -114,7 +205,15 @@ impl StateStore {
             }
         }
         let tx = conn.transaction().map_err(db_err)?;
-        insert_job_row(&tx, &enc)?;
+        if let Some((batch, path)) = &mut repair {
+            batch.refresh(&tx)?;
+            if batch.owned.contains(path) || !job.work_dir.join("__dashnzb_job.nzb").is_file() {
+                return Ok(false);
+            }
+            sql::insert_job_row_at(&tx, &enc, Some(batch.next_order))?;
+        } else {
+            insert_job_row(&tx, &enc)?;
+        }
         candidates::register(&tx, &job.nzo_id, rank)?;
         if let Some(id) = source.filter(|_| job.source.kind == "rpc-redownload") {
             // Publish the new attempt, hide old history and move the external ID
@@ -144,6 +243,13 @@ impl StateStore {
         }
         ordering::auto_sort_in_tx(&tx, auto_sort)?;
         tx.commit().map_err(db_err)?;
+        if let Some((batch, path)) = repair {
+            batch.owned.insert(path);
+            batch.next_order += 1;
+            if let Some((local, _)) = &mut batch.revision {
+                *local = conn.total_changes();
+            }
+        }
         Ok(true)
     }
 
@@ -569,11 +675,7 @@ impl StateStore {
     }
 
     pub fn next_queue_order(&self) -> Result<i64> {
-        let conn = self.read_conn();
-        let max: Option<i64> = conn
-            .query_row("SELECT MAX(queue_order) FROM jobs", [], |r| r.get(0))
-            .map_err(db_err)?;
-        Ok(max.unwrap_or(0) + 1)
+        next_order(&self.read_conn())
     }
 
     pub fn get_job(&self, nzo_id: &str) -> Result<Option<JobRecord>> {
@@ -600,13 +702,7 @@ impl StateStore {
     /// List all jobs that still own their working directory (all active queue jobs plus
     /// retryable `Failed` jobs and restorable RPC tombstones).
     pub fn list_work_dir_owner_jobs(&self) -> Result<Vec<JobRecord>> {
-        let conn = self.read_conn();
-        let sql = format!(
-            "SELECT {JOB_SELECT_COLS} FROM jobs
-             WHERE status NOT IN ('Completed','Deleted') OR (status='Deleted' AND published=0)
-             ORDER BY priority DESC, queue_order ASC"
-        );
-        let jobs = query_rows(&conn, &sql, [], row_to_job)?;
+        let jobs = work_dir_owners(&self.read_conn())?;
         Ok(jobs.into_iter().map(|j| self.resolve_job(j)).collect())
     }
 

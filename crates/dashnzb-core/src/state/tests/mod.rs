@@ -507,6 +507,72 @@ fn state_store_priority_category_guards_resume_progress_and_checkpoint_clears() 
 }
 
 #[test]
+fn queue_repair_batch_rechecks_ownership_and_order_after_other_writes() {
+    let dir = tempdir().unwrap();
+    let db = dir.path().join("state.db");
+    let store = StateStore::open(&db).unwrap();
+    let other = StateStore::open(&db).unwrap();
+    let mut batch = jobs::OrphanBatch::default();
+    let mut recover = |name: &str, work: &str| {
+        let path = dir.path().join(work);
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("__dashnzb_job.nzb"), b"<nzb/>").unwrap();
+        let job = JobRecord {
+            source: JobSource::test_new("orphan_recovery", work, None),
+            ..JobRecord::test_new(name, path)
+        };
+        store.insert_orphan(&job, &empty_nzb(), &mut batch).unwrap()
+    };
+    assert!(recover("first", "movie"));
+    assert!(!recover("alias", "movie/../movie"));
+    for (i, writer) in [&store, &other].into_iter().enumerate() {
+        let work = format!("tv{i}");
+        let owner = JobRecord {
+            queue_order: 100 + i as i64 * 10,
+            source: JobSource::test_new(
+                "orphan",
+                dir.path().join(&work).join("tv.nzb").to_str().unwrap(),
+                None,
+            ),
+            ..JobRecord::test_new(&format!("owner{i}"), dir.path().join(format!("scratch{i}")))
+        };
+        writer.insert_job(&owner, &empty_nzb()).unwrap();
+        assert!(!recover(&format!("conflict{i}"), &work));
+        let id = format!("recovered{i}");
+        assert!(recover(&id, &id));
+        assert_eq!(
+            store.get_job(&id).unwrap().unwrap().queue_order,
+            owner.queue_order + 1
+        );
+    }
+}
+
+#[test]
+fn queue_repair_preserves_batch_order_and_is_idempotent() {
+    let xml = br#"<nzb><file poster="p" date="1700000000" subject="movie.bin yEnc (1/1)">
+      <groups><group>alt.test</group></groups><segments>
+      <segment bytes="100" number="1">a@test.invalid</segment></segments></file></nzb>"#;
+    let dir = tempdir().unwrap();
+    let store = StateStore::open(dir.path().join("state.db")).unwrap();
+    let downloads = dir.path().join("downloads");
+    for i in 0..10 {
+        let work = downloads.join(format!("movie{i}"));
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::write(work.join("__dashnzb_job.nzb"), xml).unwrap();
+    }
+    let report = store.queue_repair(&downloads).unwrap();
+    assert_eq!(report.recovered_orphans.len(), 10);
+    let jobs = store.list_active_jobs().unwrap();
+    assert_eq!(jobs.len(), 10);
+    assert!(jobs.windows(2).all(|p| p[0].queue_order < p[1].queue_order));
+    assert!(store
+        .queue_repair(&downloads)
+        .unwrap()
+        .recovered_orphans
+        .is_empty());
+}
+
+#[test]
 fn queue_repair_does_not_reimport_published_retry_under_original_id() {
     let dir = tempdir().unwrap();
     let store = StateStore::open(dir.path().join("state.db")).unwrap();

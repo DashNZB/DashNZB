@@ -474,6 +474,35 @@ impl NzbEngine {
         }
     }
 
+    /// Zero progress alone can mean a resumed job or a preallocated file waiting
+    /// for its first article. Only skip the file prompt for private, untouched jobs.
+    pub fn pristine_for_removal(job: &JobRecord, root: &Path) -> bool {
+        if !matches!(
+            job.status,
+            JobStatus::Queued | JobStatus::Paused | JobStatus::Fetching
+        ) || job.bytes_downloaded != 0
+            || job.retry_count != 0
+            || job.work_dir.parent() != Some(root)
+            || job.work_dir.file_name() != Some(std::ffi::OsStr::new(&job.nzo_id))
+        {
+            return false;
+        }
+        match job.work_dir.symlink_metadata() {
+            Err(e) => return e.kind() == std::io::ErrorKind::NotFound,
+            Ok(meta) if !meta.is_dir() => return false,
+            _ => {}
+        }
+        job.work_dir.read_dir().is_ok_and(|mut entries| {
+            entries.all(|entry| {
+                entry.is_ok_and(|e| {
+                    // Ingest creates this recovery marker before any download.
+                    e.file_name() == "__dashnzb_job.nzb"
+                        && e.file_type().is_ok_and(|ty| ty.is_file())
+                })
+            })
+        })
+    }
+
     pub fn delete_job_detailed(&self, nzo_id: &str, del_files: bool) -> Result<DeleteItemReport> {
         if self.active_postproc_ids.lock().contains(nzo_id) {
             let name = self
@@ -513,6 +542,21 @@ impl NzbEngine {
                 "Job not found in queue",
             ));
         };
+        // Recheck at deletion time, even if the preview reported an empty job.
+        // Retire only the internal recovery marker before releasing DB ownership
+        // so startup repair cannot resurrect the job. Never recursively remove
+        // anything that arrived after the check.
+        let root = self.config.lock().download_dir.clone();
+        let pristine = !del_files
+            && Self::pristine_for_removal(&job, &root)
+            && !self.store.is_work_dir_owned(&job.work_dir, Some(nzo_id))?;
+        if pristine {
+            match std::fs::remove_file(job.work_dir.join("__dashnzb_job.nzb")) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
+            let _ = std::fs::remove_dir(&job.work_dir);
+        }
         let existed = self.store.delete_job(nzo_id)?;
         let work_dir = job.work_dir.clone();
         let target_path = Some(work_dir.to_string_lossy().into_owned());

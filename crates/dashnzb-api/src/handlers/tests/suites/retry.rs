@@ -876,6 +876,32 @@ async fn test_retry_space_padded_password_unlocks_paused_queue_and_failed_histor
 }
 
 #[tokio::test]
+async fn queue_delete_pristine_job_stays_deleted_after_repair() {
+    let api = TestApiHarness::new(false).await;
+    let engine = &api.engine;
+    engine.pause_global(None).await;
+    let id = engine
+        .add_nzb_bytes(
+            "movie.nzb",
+            sample_nzb().as_bytes(),
+            AddJobOptions::default(),
+        )
+        .await
+        .unwrap()
+        .nzo_ids[0]
+        .clone();
+    let work = engine.get_job(&id).unwrap().unwrap().work_dir;
+    assert!(work.join("__dashnzb_job.nzb").is_file());
+    let result = api
+        .post_json(&format!("mode=queue&name=delete&value={id}&del_files=0"))
+        .await;
+    assert_eq!(result["status"], true);
+    assert!(!work.exists());
+    engine.repair_before_workers();
+    assert!(engine.list_active_jobs().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn queue_delete_preview_checks_disk_and_progress() {
     let api = TestApiHarness::new(false).await;
     let engine = &api.engine;

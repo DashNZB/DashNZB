@@ -799,6 +799,8 @@ fn extract_rar_volumes(
                             format!("Incomplete multi-volume RAR file '{fname}': missing trailing volume")
                         });
                     }
+                    #[cfg(feature = "test-support")]
+                    crate::archive::staging_test::ready(&target);
                     extracted.push(target);
                     solid_chain_broken = false;
                 }

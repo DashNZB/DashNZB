@@ -10,6 +10,42 @@ pub(crate) mod sevenz_reader;
 mod tests;
 mod zip_split;
 
+/// One-shot checkpoints for staging tests. Extraction runs on a blocking worker,
+/// so scope each callback to the exact path under its test's temporary directory.
+#[cfg(feature = "test-support")]
+pub mod staging_test {
+    use parking_lot::Mutex;
+    use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
+    use std::sync::LazyLock;
+
+    type Hooks = HashMap<PathBuf, Box<dyn FnOnce() + Send>>;
+    static HOOKS: LazyLock<Mutex<Hooks>> = LazyLock::new(Mutex::default);
+
+    #[must_use]
+    pub struct Guard(PathBuf);
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            HOOKS.lock().remove(&self.0);
+        }
+    }
+
+    pub fn on_ready(path: PathBuf, hook: impl FnOnce() + Send + 'static) -> Guard {
+        let mut hooks = HOOKS.lock();
+        assert!(!hooks.contains_key(&path));
+        hooks.insert(path.clone(), Box::new(hook));
+        Guard(path)
+    }
+
+    pub fn ready(path: &Path) {
+        let hook = HOOKS.lock().remove(path);
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
+}
+
 pub use extract_observer::{
     register_unpack_par2_cache, with_nested_par2_extract_observer, ScopedUnpackPar2CacheGuard,
 };

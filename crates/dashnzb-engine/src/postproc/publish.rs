@@ -1162,6 +1162,8 @@ pub(super) async fn stage_and_publish_output(
         }
 
         staged_count = staged_files.len();
+        #[cfg(test)]
+        dashnzb_core::archive::staging_test::ready(&publish_staging);
         cleanup = run_cleanup_and_checks(&publish_staging, cfg)?;
         let rels: Vec<PathBuf> = cleanup
             .retained_files

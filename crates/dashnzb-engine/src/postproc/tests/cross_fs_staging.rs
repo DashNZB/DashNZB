@@ -783,36 +783,31 @@ fn sweep_orphaned_target_fs_staging_dirs_protects_busy_unknown_instances_symlink
 
 #[tokio::test]
 async fn vanished_extracted_or_staging_dir_aborts_instead_of_silent_data_loss() {
-    use dashnzb_core::archive::create_rar5_volumes;
+    use dashnzb_core::archive::{create_rar5_volumes, staging_test};
 
     let tmp = tempfile::tempdir().unwrap();
-    let payload_a: Vec<u8> = (0..(64 * 1024))
-        .map(|i| ((i * 37 + 11) & 0xff) as u8)
-        .collect();
-    let payload_b: Vec<u8> = (0..(64 * 1024))
-        .map(|i| ((i * 59 + 23) & 0xff) as u8)
-        .collect();
-
-    let setup_160_rar_job = |tag: &str, member_prefix: &str| -> PostProcTestHarness {
-        let nzb_files = ["rel.part1.rar", "rel.part2.rar"];
+    let entries = [
+        ("ep_000.bin", b"first".as_slice()),
+        ("ep_001.bin", b"second".as_slice()),
+        ("ep_002.bin", b"last".as_slice()),
+    ];
+    let nzb_files = ["rel.part1.rar", "rel.part2.rar"];
+    for (tag, expected) in [
+        (
+            "vanished_mid_unpack_no_silent_loss",
+            "Extracted file disappeared during unpack: ep_000.bin",
+        ),
+        (
+            "vanished_mid_publish_no_silent_loss",
+            "Publish staging lost file(s) before cleanup",
+        ),
+    ] {
         let mut h = PostProcTestHarness::new(&tmp.path().join(tag), tag, &nzb_files);
         h.no_deobfuscate().set_pp(PostProcessLevel::Delete);
-        let entries_data: Vec<(String, &[u8])> = (0..160)
-            .map(|idx| {
-                let data = if idx % 2 == 0 {
-                    payload_a.as_slice()
-                } else {
-                    payload_b.as_slice()
-                };
-                (format!("{member_prefix}_{idx:03}.bin"), data)
-            })
-            .collect();
-        let entry_refs: Vec<(&str, &[u8])> =
-            entries_data.iter().map(|(n, d)| (n.as_str(), *d)).collect();
         create_rar5_volumes(
-            &entry_refs,
+            &entries,
             h.work_dir(),
-            &["rel.part1.rar".to_string(), "rel.part2.rar".to_string()],
+            &nzb_files.map(String::from),
             false,
             None,
         )
@@ -821,108 +816,42 @@ async fn vanished_extracted_or_staging_dir_aborts_instead_of_silent_data_loss() 
         h.faults
             .simulate_different_target_fs
             .store(true, Ordering::SeqCst);
-        h
-    };
 
-    // Case 1: Deleting an extracted file while unpack is still running MUST abort with
-    // `Err(NzbError::Storage(_))` (NEVER silently `Completed`) and keep RAR sources intact.
-    {
-        let tag = "vanished_mid_unpack_no_silent_loss";
-        let mut h = setup_160_rar_job(tag, "ep");
         let safe_id = dashnzb_core::nzb::sanitize_filename(h.nzo_id());
-        let watch_target = h
+        let unpack = h
             .cfg
             .complete_dir
             .join(format!(".dashnzb_unpack_{safe_id}"));
-        let target_publish = h
+        let publish = h
             .cfg
             .complete_dir
             .join(format!(".dashnzb_publish_{safe_id}"));
         let final_dest = h.cfg.complete_dir.join(tag);
-        let stop_watcher = Arc::new(AtomicBool::new(false));
-        let deleted_mid_unpack = Arc::new(AtomicBool::new(false));
-        let stop_c = Arc::clone(&stop_watcher);
-        let deleted_c = Arc::clone(&deleted_mid_unpack);
-
-        let watcher = std::thread::spawn(move || {
-            let ep0 = watch_target.join("ep_000.bin");
-            let ep10 = watch_target.join("ep_010.bin");
-            let ep_last = watch_target.join("ep_159.bin");
-            while !stop_c.load(Ordering::Relaxed) {
-                if ep0.is_file()
-                    && ep10.is_file()
-                    && !ep_last.exists()
-                    && !target_publish.exists()
-                    && !final_dest.exists()
-                    && std::fs::remove_file(&ep0).is_ok()
-                {
-                    if !ep_last.exists() && !target_publish.exists() && !final_dest.exists() {
-                        deleted_c.store(true, Ordering::SeqCst);
-                    }
-                    break;
-                }
-                std::thread::yield_now();
-            }
-        });
-
-        let res = h.bytes_tried((payload_a.len() * 160) as u64).run().await;
-        stop_watcher.store(true, Ordering::Relaxed);
-        let _ = watcher.join();
-
-        assert!(
-            deleted_mid_unpack.load(Ordering::SeqCst),
-            "watcher must observe and delete ep_000.bin strictly mid-unpack"
-        );
-        assert!(matches!(res, Err(NzbError::Storage(_))), "got {res:?}");
-        assert!(
-            h.work_dir().join("rel.part1.rar").is_file()
-                && h.work_dir().join("rel.part2.rar").is_file()
-        );
-        assert_no_hidden_dashnzb_staging_dirs(&h.cfg.complete_dir);
-    }
-
-    // Case 2: Deleting a staged file inside `.dashnzb_publish_*` before Step 5 publish finishes
-    // MUST abort (NEVER silently return Completed with missing output) and keep RAR sources intact.
-    {
-        let tag = "vanished_mid_publish_no_silent_loss";
-        let mut h = setup_160_rar_job(tag, "pub");
-        let safe_id = dashnzb_core::nzb::sanitize_filename(h.nzo_id());
-        let watch_pub = h
-            .cfg
-            .complete_dir
-            .join(format!(".dashnzb_publish_{safe_id}"));
-        let stop_watcher = Arc::new(AtomicBool::new(false));
-        let deleted_in_publish = Arc::new(AtomicBool::new(false));
-        let stop_c = Arc::clone(&stop_watcher);
-        let deleted_c = Arc::clone(&deleted_in_publish);
-
-        let watcher = std::thread::spawn(move || {
-            let p0 = watch_pub.join("pub_000.bin");
-            while !stop_c.load(Ordering::Relaxed) {
-                if p0.is_file() && std::fs::remove_file(&p0).is_ok() {
-                    deleted_c.store(true, Ordering::SeqCst);
-                    break;
-                }
-                std::thread::yield_now();
-            }
-        });
-
-        let res = h.bytes_tried((payload_a.len() * 160) as u64).run().await;
-        stop_watcher.store(true, Ordering::Relaxed);
-        let _ = watcher.join();
-
-        if deleted_in_publish.load(Ordering::SeqCst) {
-            assert!(matches!(res, Err(NzbError::Storage(_))), "got {res:?}");
-            assert!(
-                h.work_dir().join("rel.part1.rar").is_file()
-                    && h.work_dir().join("rel.part2.rar").is_file()
-            );
-            assert_no_hidden_dashnzb_staging_dirs(&h.cfg.complete_dir);
+        let _hook = if tag == "vanished_mid_unpack_no_silent_loss" {
+            // Delete between completed members, before the decoder creates the last file.
+            staging_test::on_ready(unpack.join("ep_001.bin"), move || {
+                assert!(!unpack.join("ep_002.bin").exists());
+                assert!(!publish.exists());
+                std::fs::remove_file(unpack.join("ep_000.bin")).unwrap();
+            })
         } else {
-            match res.unwrap() {
-                PostProcResult::Completed { final_files, .. } => assert_eq!(final_files.len(), 160),
-                other => panic!("unexpected result: {other:?}"),
-            }
+            // Even the whole-directory rename must detect loss before cleanup.
+            staging_test::on_ready(publish.clone(), move || {
+                assert!(publish.join("ep_002.bin").is_file());
+                std::fs::remove_file(publish.join("ep_000.bin")).unwrap();
+            })
+        };
+
+        let bytes = entries.iter().map(|(_, data)| data.len() as u64).sum();
+        let res = h.bytes_tried(bytes).run().await;
+        assert!(
+            matches!(&res, Err(NzbError::Storage(msg)) if msg.starts_with(expected)),
+            "{tag}: got {res:?}"
+        );
+        assert!(!final_dest.exists());
+        for volume in nzb_files {
+            assert!(h.work_dir().join(volume).is_file());
         }
+        assert_no_hidden_dashnzb_staging_dirs(&h.cfg.complete_dir);
     }
 }

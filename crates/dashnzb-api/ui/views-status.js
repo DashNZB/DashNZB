@@ -257,15 +257,15 @@
   function providerPipeline(sv) {
     const p = sv.pipeline;
     if (!p || !sv.serveractive) return "";
-    const parts = [I18N.t("Target depth: {n}", { n: p.target_depth })];
-    if (p.first_byte_ewma_us > 0 && sv.serveractiveconn > 0) {
+    const parts = [];
+    if (!p.pipeline_blocked) parts.push(I18N.t("Target depth: {n}", { n: p.target_depth }));
+    if (!p.pipeline_blocked && p.first_byte_ewma_us > 0 && sv.serveractiveconn > 0) {
       parts.push(I18N.t("First byte (EWMA): {ms} ms", { ms: Math.ceil(p.first_byte_ewma_us / 1000) }));
     }
-    if (p.pipeline_blocked) parts.push(I18N.t("Pipelining rejected · Server suspended"));
-    else if (p.pipeline_rejected) parts.push(I18N.t("Pipelining rejected · Sequential"));
     if (p.auth_locked) parts.push(I18N.t("Authentication blocked"));
     if (p.backoff_secs > 0) parts.push(I18N.t("Retry in {secs} s", { secs: p.backoff_secs }));
-    return '<div class="muted">' + esc(parts.join(" · ")) + '</div>' + providerDecisions(sv);
+    const metrics = parts.length ? '<div class="muted">' + esc(parts.join(" · ")) + '</div>' : "";
+    return APP.pipelineNotice(p) + metrics + providerDecisions(sv);
   }
 
   function buildProviderQualityHtml(servers) {
@@ -1119,7 +1119,7 @@
       headers: [I18N.t("Server"), I18N.t("State"), I18N.t("Active / Max"), I18N.t("networkSpeed"), I18N.t("Error")],
       emptyText: I18N.t("No servers configured."),
       rows: servers.map(
-        (sv) => `<tr><td data-label="${esc(I18N.t("Server"))}" class="col-job"><span class="job-title">${esc(sv.displayname || sv.servername)}</span>${providerPipeline(sv)}</td><td data-label="${esc(I18N.t("State"))}"><span class="pill ${sv.serveractive ? "ok" : ""}">${esc(I18N.t(sv.serveractive ? "Enabled" : "Disabled"))}</span></td><td data-label="${esc(I18N.t("Active / Max"))}" class="mono">${sv.serveractiveconn} / ${sv.servertotalconn}</td><td data-label="${esc(I18N.t("networkSpeed"))}" class="mono">${esc(I18N.formatSpeed(sv.serverbps || 0))}</td><td data-label="${esc(I18N.t("Error"))}" class="field-error${sv.servererror ? "" : " cell-empty"}">${esc(sv.servererror || "")}</td></tr>`
+        (sv) => `<tr><td data-label="${esc(I18N.t("Server"))}" class="col-job"><span class="job-title">${esc(sv.displayname || sv.servername)}</span>${providerPipeline(sv)}</td><td data-label="${esc(I18N.t("State"))}">${APP.serverStatePill(sv.serveractive, sv.pipeline)}</td><td data-label="${esc(I18N.t("Active / Max"))}" class="mono">${sv.serveractiveconn} / ${sv.servertotalconn}</td><td data-label="${esc(I18N.t("networkSpeed"))}" class="mono">${esc(I18N.formatSpeed(sv.serverbps || 0))}</td><td data-label="${esc(I18N.t("Error"))}" class="field-error${sv.servererror ? "" : " cell-empty"}">${esc(sv.servererror || "")}</td></tr>`
       ),
     });
     const serversHost = document.getElementById("st-servers-host");

@@ -3014,6 +3014,22 @@
     }
   }
 
+  function serverStatePill(enabled, pipeline) {
+    if (!enabled) return '<span class="pill">' + esc(tr("Disabled")) + '</span>';
+    if (pipeline?.pipeline_blocked) return '<span class="pill danger">' + esc(tr("Paused")) + '</span>';
+    return '<span class="pill ok">' + esc(tr("Enabled")) + '</span>';
+  }
+
+  function pipelineNotice(pipeline) {
+    if (pipeline?.pipeline_blocked) {
+      return '<div class="field-error">' + esc(tr("The server rejected pipelining. Switch to Automatic and save the server settings.")) + '</div>';
+    }
+    if (pipeline?.pipeline_rejected) {
+      return '<div class="muted">' + esc(tr("The server rejected pipelining. Requests now run one at a time.")) + '</div>';
+    }
+    return "";
+  }
+
   // Display only. Sort enabled providers first, then by ascending priority
   // within each group. Stable ties preserve the configured order.
   function byServerPriority(list, priorityOf, enabledOf) {
@@ -3026,6 +3042,8 @@
 
   window.NZB_APP = {
     byServerPriority,
+    serverStatePill,
+    pipelineNotice,
     state,
     CONFIG_SECTIONS,
     PRIORITY_LEVELS,

@@ -102,7 +102,7 @@
                 ? I18N.t("Unknown (0 tried)")
                 : `${Number(st.availability ?? 100).toFixed(1)}% (${triedSum - failedSum}/${triedSum}, ${I18N.t("Failed")} ${failedSum})`;
             const policyTags = [
-              sv.enabled ? `<span class="pill ok">${esc(I18N.t("Enabled"))}</span>` : `<span class="pill">${esc(I18N.t("Disabled"))}</span>`,
+              APP.serverStatePill(sv.enabled, live.pipeline),
               sv.use_proxy === false ? `<span class="pill">${esc(I18N.t("Direct"))}</span>` : sv.proxy_name ? `<span class="pill">${esc(I18N.t("Proxy"))} · ${esc(sv.proxy_name)}</span>` : "",
               sv.required ? `<span class="pill">${esc(I18N.t("Required server"))}</span>` : "",
               sv.optional ? `<span class="pill">${esc(I18N.t("Optional"))}</span>` : "",
@@ -118,7 +118,7 @@
                 <td data-label="${esc(I18N.t("Live Conns"))}">
                   <div>${policyTags}</div>
                   <div class="muted">${esc(I18N.t("Active"))}: ${Number(live.serveractiveconn || 0)}/${sv.connections} (${esc(I18N.t("Idle"))} ${Number(live.serveridleconn || 0)}) · ${esc(I18N.formatSpeed(live.serverbps || 0))}</div>
-                  ${live.pipeline?.pipeline_blocked ? `<div class="field-error">${esc(I18N.t("Pipelining rejected · Server suspended"))}</div>` : live.pipeline?.pipeline_rejected ? `<div class="muted">${esc(I18N.t("Pipelining rejected · Sequential"))}</div>` : ""}
+                  ${sv.enabled ? APP.pipelineNotice(live.pipeline) : ""}
                   ${live.servererror ? `<div class="field-error">${esc(live.servererror)}</div>` : ""}
                 </td>
                 <td data-label="${esc(I18N.t("Priority / Policy"))}" class="server-policy">

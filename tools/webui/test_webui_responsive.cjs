@@ -510,6 +510,19 @@ test("views-status.js renders responsive cards with translated data-labels acros
     assertEveryTdHasDataLabel(serversHtml, `${lang}: live server connections`);
     assert.ok(serversHtml.includes('class="col-job"'), `${lang}: server cell should carry .col-job`);
 
+    const pipeline = app.state.status.servers[1].pipeline;
+    const target = win.NZB_I18N.t("Target depth: {n}", { n: 6 });
+    pipeline.pipeline_rejected = true;
+    pipeline.pipeline_blocked = true;
+    win.NZB_VIEWS_STATUS.renderStatus();
+    assert.ok(!host.innerHTML.includes(target));
+    assert.ok(host.innerHTML.includes('<span class="pill danger">' + win.NZB_I18N.t("Paused") + '</span>'));
+    assert.ok(host.innerHTML.includes('<div class="field-error">' + app.esc(win.NZB_I18N.t("The server rejected pipelining. Switch to Automatic and save the server settings.")) + '</div>'));
+    pipeline.pipeline_blocked = false;
+    pipeline.target_depth = 1;
+    win.NZB_VIEWS_STATUS.renderStatus();
+    assert.ok(host.innerHTML.includes(app.esc(win.NZB_I18N.t("The server rejected pipelining. Requests now run one at a time."))));
+    assert.ok(host.innerHTML.includes(win.NZB_I18N.t("Target depth: {n}", { n: 1 })));
     const orphansHtml = getEl("st-orphans-host").innerHTML;
     assert.match(orphansHtml, /<table class="responsive-cards">/, `${lang}: orphans table must use responsive-cards`);
     assertEveryTdHasDataLabel(orphansHtml, `${lang}: orphan folders`);

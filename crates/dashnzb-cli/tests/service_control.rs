@@ -1,18 +1,29 @@
 use dashnzb_core::config::Config;
-use std::{process::Stdio, time::Duration};
+use std::{net::SocketAddr, path::Path, process::Stdio, time::Duration};
 use tokio::{
     io::{AsyncBufRead, AsyncBufReadExt, BufReader, Lines},
     process::Command,
     time::timeout,
 };
 
+// The runtime listener under the data directory takes precedence over DASHNZB_PORT.
+// Keep the daemon and the healthcheck fixtures out of each other's data directories.
+fn service_command(data_dir: &Path) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_dashnzb"));
+    cmd.env("DASHNZB_DATA_DIR", data_dir)
+        .env_remove("DASHNZB_HOST")
+        .env_remove("DASHNZB_PORT")
+        .env_remove("DASHNZB_URL_BASE")
+        .env_remove("DASHNZB_HEALTHCHECK_URL");
+    cmd
+}
+
 // Let the OS allocate both ports and observe when each listener is ready.
-async fn next_listener(lines: &mut Lines<impl AsyncBufRead + Unpin>) -> String {
+async fn next_listener(lines: &mut Lines<impl AsyncBufRead + Unpin>) -> SocketAddr {
     timeout(Duration::from_secs(15), async {
         while let Some(line) = lines.next_line().await.unwrap() {
             if let Some((_, address)) = line.split_once("DashNZB listening on http://") {
-                let address = address.trim_end().parse::<std::net::SocketAddr>().unwrap();
-                return format!("http://{address}/sabconnect/api");
+                return address.trim_end().parse().unwrap();
             }
         }
         panic!("daemon exited before binding");
@@ -30,7 +41,7 @@ async fn service_acknowledges_restart_and_shutdown_before_exiting() {
     cfg.port = 0;
     let path = tmp.path().join("test.toml");
     cfg.save_toml(&path).unwrap();
-    let mut daemon = Command::new(env!("CARGO_BIN_EXE_dashnzb"))
+    let mut daemon = service_command(tmp.path())
         .arg("--config")
         .arg(path)
         .arg("serve")
@@ -48,9 +59,10 @@ async fn service_acknowledges_restart_and_shutdown_before_exiting() {
         .build()
         .unwrap();
     for action in ["restart", "shutdown"] {
-        let url = next_listener(&mut lines).await;
+        let addr = next_listener(&mut lines).await;
+        assert_eq!(dashnzb_host::read_runtime_listener(tmp.path()), Some(addr));
         let response: serde_json::Value = client
-            .get(url)
+            .get(format!("http://{addr}/sabconnect/api"))
             .query(&[
                 ("mode", action),
                 ("apikey", "service-test-key"),
@@ -71,6 +83,7 @@ async fn service_acknowledges_restart_and_shutdown_before_exiting() {
         .expect("daemon ignored shutdown")
         .unwrap();
     assert!(status.success(), "{status}");
+    assert!(!dashnzb_host::runtime_listener_path(tmp.path()).exists());
 }
 
 #[tokio::test]
@@ -90,7 +103,7 @@ async fn healthcheck_subcommand_tracks_healthy_shutting_down_and_unreachable() {
         .await
         .unwrap();
 
-    let ok_out = Command::new(env!("CARGO_BIN_EXE_dashnzb"))
+    let ok_out = service_command(tmp.path())
         .args([
             "healthcheck",
             "--url",
@@ -111,7 +124,7 @@ async fn healthcheck_subcommand_tracks_healthy_shutting_down_and_unreachable() {
     engine.request_shutdown();
     let _ = timeout(Duration::from_secs(5), server_handle).await;
 
-    let after_shutdown_out = Command::new(env!("CARGO_BIN_EXE_dashnzb"))
+    let after_shutdown_out = service_command(tmp.path())
         .args([
             "healthcheck",
             "--url",
@@ -148,7 +161,7 @@ async fn healthcheck_subcommand_tracks_healthy_shutting_down_and_unreachable() {
         }
     });
 
-    let out_503 = Command::new(env!("CARGO_BIN_EXE_dashnzb"))
+    let out_503 = service_command(tmp.path())
         .args([
             "healthcheck",
             "--url",
@@ -175,7 +188,7 @@ async fn healthcheck_subcommand_tracks_healthy_shutting_down_and_unreachable() {
     let closed_addr = closed_listener.local_addr().unwrap();
     drop(closed_listener);
 
-    let unreachable_out = Command::new(env!("CARGO_BIN_EXE_dashnzb"))
+    let unreachable_out = service_command(tmp.path())
         .args([
             "healthcheck",
             "--url",
@@ -212,11 +225,8 @@ async fn healthcheck_subcommand_honors_runtime_env_and_config_port() {
     assert_ne!(addr.port(), 8080, "test expects an ephemeral non-8080 port");
 
     // 1. Succeeds via DASHNZB_HEALTHCHECK_URL without --url.
-    let by_env_url = Command::new(env!("CARGO_BIN_EXE_dashnzb"))
+    let by_env_url = service_command(tmp.path())
         .args(["healthcheck", "--timeout-secs", "5"])
-        .env_remove("DASHNZB_PORT")
-        .env_remove("DASHNZB_URL_BASE")
-        .env_remove("DASHNZB_DATA_DIR")
         .env(
             "DASHNZB_HEALTHCHECK_URL",
             format!("http://{addr}/nzb/healthz"),
@@ -230,11 +240,9 @@ async fn healthcheck_subcommand_honors_runtime_env_and_config_port() {
         String::from_utf8_lossy(&by_env_url.stderr)
     );
 
-    // 2. Succeeds via DASHNZB_PORT (and DASHNZB_URL_BASE) without --url.
-    let by_env_port = Command::new(env!("CARGO_BIN_EXE_dashnzb"))
+    // 2. The root health endpoint is reachable via DASHNZB_PORT even with a URL base.
+    let by_env_port = service_command(tmp.path())
         .args(["healthcheck", "--timeout-secs", "5"])
-        .env_remove("DASHNZB_HEALTHCHECK_URL")
-        .env_remove("DASHNZB_DATA_DIR")
         .env("DASHNZB_PORT", addr.port().to_string())
         .env("DASHNZB_URL_BASE", "/nzb/")
         .output()
@@ -249,12 +257,8 @@ async fn healthcheck_subcommand_honors_runtime_env_and_config_port() {
     // 3. Succeeds via DASHNZB_DATA_DIR + dashnzb.toml custom port & url_base without env port/url.
     cfg.port = addr.port();
     cfg.save_toml(&tmp.path().join("dashnzb.toml")).unwrap();
-    let by_config = Command::new(env!("CARGO_BIN_EXE_dashnzb"))
+    let by_config = service_command(tmp.path())
         .args(["healthcheck", "--timeout-secs", "5"])
-        .env_remove("DASHNZB_HEALTHCHECK_URL")
-        .env_remove("DASHNZB_PORT")
-        .env_remove("DASHNZB_URL_BASE")
-        .env("DASHNZB_DATA_DIR", tmp.path())
         .output()
         .await
         .unwrap();

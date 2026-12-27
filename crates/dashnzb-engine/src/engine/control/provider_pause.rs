@@ -269,7 +269,7 @@ impl NzbEngine {
 
         let msg = if tu.manual_resume_required {
             format!(
-                "Paused after repeated provider limits (manual resume required) - provider '{}': {}",
+                "Provider '{}': {} (manual resume required)",
                 tu.server_name, tu.reason
             )
         } else if tu.single_retry_only {
@@ -321,7 +321,7 @@ impl NzbEngine {
                         backoff_secs = 0u64,
                         restore_status = %restore_status.as_str(),
                         reason = %tu.reason,
-                        "Paused global queue after repeated provider limits (manual resume required)"
+                        "Paused global queue because provider is unavailable (manual resume required)"
                     )
                 );
             } else {

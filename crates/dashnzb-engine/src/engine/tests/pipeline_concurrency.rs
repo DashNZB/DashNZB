@@ -591,6 +591,62 @@ async fn pre_check_defers_on_stat_transport_error_and_still_fails_on_genuine_430
 }
 
 #[tokio::test]
+async fn forced_pipeline_suspension_preserves_current_and_future_jobs_until_reconfigured() {
+    use dashnzb_core::config::PipelineMode;
+    let (xml, mut bodies, _) = build_yenc_nzb("blocked", &[("blocked.bin", &[42; 8192], 128)]);
+    let (next, next_bodies) = build_single_yenc_nzb("next", "next.bin", b"next");
+    bodies.extend(next_bodies);
+    let server = MockNntpTestServer::builder(bodies)
+        .on_command(|ctx| {
+            if ctx.conn_idx() < 2 && ctx.cmd_upper().starts_with("BODY ") {
+                MockNntpHookOutcome::ReplyAndClose(
+                    b"502 Pipelining not allowed for this account\r\n".to_vec(),
+                )
+            } else {
+                MockNntpHookOutcome::Continue
+            }
+        })
+        .spawn()
+        .await;
+    let mut cfg = server.sim_server("forced", 0, 1);
+    cfg.pipeline_mode = Some(PipelineMode::Pipelined);
+    cfg.articles_per_request = Some(4);
+    let engine = TestEngine::builder()
+        .pre_check(true)
+        .add_server(cfg.clone())
+        .configure(|c| c.fail_hopeless_jobs = true)
+        .build();
+    let first = engine
+        .add_simple_and_run_idle("blocked.nzb", xml, "Blocked", PostProcessLevel::Download)
+        .await;
+    assert!(engine.is_global_paused());
+    assert_eq!(engine.job(&first).status, JobStatus::Queued);
+    assert!(engine
+        .job(&first)
+        .fail_message
+        .contains("rejected pipelining"));
+    assert!(engine.get_history_item(&first).unwrap().is_none());
+    assert!(engine.provider_pipeline_status()["forced"].pipeline_blocked);
+    let before = server.stat_calls();
+    engine.pause_job(&first).unwrap();
+    engine.resume_global().await;
+    let second = engine
+        .add_simple_and_run_idle("next.nzb", next, "Next", PostProcessLevel::Download)
+        .await;
+    assert_eq!(server.stat_calls(), before);
+    assert!(engine.is_global_paused());
+    assert!(!engine.job(&second).pre_check_done);
+    assert!(engine.get_history_item(&second).unwrap().is_none());
+    cfg.pipeline_mode = Some(PipelineMode::Sequential);
+    engine.upsert_server(cfg);
+    engine.resume_job(&first).unwrap();
+    engine.resume_global().await;
+    engine.run_until_idle().await.unwrap();
+    engine.assert_completed(&first);
+    engine.assert_completed(&second);
+}
+
+#[tokio::test]
 async fn pre_check_sampling_threshold_and_advisory_mode() {
     for (threshold, abort, expected) in [
         (0., true, 1),

@@ -233,12 +233,17 @@ impl ProviderPool {
             .collect();
 
         if prio_groups.is_empty() {
-            if let Some(tu) = self.temporary_unavailable_from_backoff(
-                options.post_date,
-                &options.excluded_servers,
-                None,
-                true,
-            ) {
+            if let Some(tu) = self
+                .temporary_unavailable_from_backoff(
+                    options.post_date,
+                    &options.excluded_servers,
+                    None,
+                    true,
+                )
+                .or_else(|| {
+                    self.all_pipelines_suspended(options.post_date, &options.excluded_servers)
+                })
+            {
                 tracing::warn!(
                     component = "nntp",
                     server = %tu.server_name,
@@ -246,7 +251,7 @@ impl ProviderPool {
                     scope = ?tu.scope,
                     manual_resume_required = tu.manual_resume_required,
                     reason = %tu.reason,
-                    "Dynamic stream deferred: all eligible providers in active backoff"
+                    "Dynamic stream deferred: no eligible provider currently available"
                 );
                 summary.temporary_unavailable = Some(tu);
                 while let Ok(w) = work_rx.try_recv() {

@@ -395,6 +395,20 @@ impl ProviderPool {
                 "Provider '{srv_name}' rejected pipelining; suspended until reconfigured"
             ));
         }
+        if blocked && !is_required {
+            if let Some(wait) = self.all_pipelines_suspended(
+                ctx.article_ctx.post_date,
+                &ctx.article_ctx.excluded_servers,
+            ) {
+                st.alive_providers[p_idx] = false;
+                st.temporary_unavailable = Some(wait);
+                st.cancelled_out
+                    .extend(head.into_iter().chain(collateral).map(|q| q.item));
+                ctx.control.request_tail_stop();
+                ctx.work_notify.notify_waiters();
+                return true;
+            }
+        }
         if !blocked && err.is_temporary_provider_backoff() {
             if err.is_connection_limit() && is_connect_phase && !st.alive_providers[p_idx] {
                 st.live_workers_by_provider[p_idx] =

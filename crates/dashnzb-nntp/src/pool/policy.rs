@@ -174,6 +174,45 @@ impl ProviderPool {
             .any(|p| p.is_healthy_enabled_other_than(exclude_name, now))
     }
 
+    // A configuration change is needed to resume a forced pipeline. Do not
+    // pause unrelated jobs when another enabled route is still usable.
+    pub(super) fn all_pipelines_suspended(
+        &self,
+        post_date: Option<i64>,
+        excluded: &HashSet<String>,
+    ) -> Option<TemporaryProviderUnavailable> {
+        let providers = self.providers.lock();
+        let mut suspended = None;
+        for p in providers.iter() {
+            let cfg = p.config_snapshot();
+            if !cfg.enabled {
+                continue;
+            }
+            if !p.pipeline_blocked() {
+                return None;
+            }
+            if !excluded.contains(&cfg.name)
+                && ProviderRuntime::retention_matches(cfg.retention_days, post_date)
+            {
+                suspended = Some((cfg.name, p.success_epoch()));
+            }
+        }
+        suspended.map(
+            |(server_name, success_epoch_at_failure)| TemporaryProviderUnavailable {
+                server_name,
+                reason: "Server rejected pipelining; change request mode or reload configuration"
+                    .into(),
+                retry_after_secs: 0,
+                manual_resume_required: true,
+                scope: ProviderWaitScope::GlobalQueue,
+                wave_id: 0,
+                from_active_backoff: false,
+                success_epoch_at_failure,
+                single_retry_only: false,
+            },
+        )
+    }
+
     pub(super) fn wait_scope_for_provider(
         &self,
         provider: &ProviderRuntime,

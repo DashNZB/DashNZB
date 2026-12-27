@@ -183,6 +183,64 @@ impl ServerConfig {
                 })
         })
     }
+
+    fn sync_legacy_pipeline_flags(&mut self) {
+        if let Some(mode) = self.pipeline_mode {
+            self.adaptive_pipeline = matches!(mode, PipelineMode::Auto | PipelineMode::Pipelined);
+            self.adaptive_pipeline_override = Some(self.adaptive_pipeline);
+        }
+    }
+}
+
+// Older readers ignore pipeline_mode. Store a usable fixed depth of one for
+// them, keeping the inactive editor value separate from the live setting.
+mod stored_servers {
+    use super::{PipelineMode, ServerConfig};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    struct Entry {
+        #[serde(flatten)]
+        server: ServerConfig,
+        /// Zero means inherit. Absence identifies the original file format.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        saved_pipeline_depth: Option<usize>,
+    }
+
+    pub(super) fn serialize<S: Serializer>(
+        servers: &[ServerConfig],
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        s.collect_seq(servers.iter().cloned().map(|mut server| {
+            server.sync_legacy_pipeline_flags();
+            let saved_pipeline_depth = (server.pipeline_mode == Some(PipelineMode::Sequential))
+                .then(|| server.articles_per_request.replace(1).unwrap_or_default());
+            Entry {
+                server,
+                saved_pipeline_depth,
+            }
+        }))
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<Vec<ServerConfig>, D::Error> {
+        Ok(Vec::<Entry>::deserialize(d)?
+            .into_iter()
+            .map(|entry| {
+                let mut server = entry.server;
+                server.sync_legacy_pipeline_flags();
+                if server.pipeline_mode == Some(PipelineMode::Sequential)
+                    && server.articles_per_request == Some(1)
+                {
+                    if let Some(depth) = entry.saved_pipeline_depth {
+                        server.articles_per_request = (depth != 0).then_some(depth);
+                    }
+                }
+                server
+            })
+            .collect())
+    }
 }
 
 /// NNTP server configuration.
@@ -852,6 +910,7 @@ pub struct Config {
     pub auto_backup: AutoBackupConfig,
 
     // NNTP servers
+    #[serde(with = "stored_servers")]
     pub servers: Vec<ServerConfig>,
 
     // Download & performance settings

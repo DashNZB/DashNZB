@@ -1616,9 +1616,27 @@ async fn special_performance_settings_and_provider_overrides() {
             .await;
         assert_eq!(resp["server"]["pipeline_mode"], mode);
         assert_eq!(resp["server"]["articles_per_request"], 4);
+        assert_eq!(resp["server"]["pipelining_requests"], depth);
+        assert_eq!(resp["server"]["adaptive_pipeline"], adaptive);
         assert_eq!(resolved().adaptive_pipeline, adaptive);
         assert_eq!(resolved().articles_per_request, Some(depth));
     }
+    let resp = api
+        .post_json(&format!("{server}&adaptive_pipeline=sequential"))
+        .await;
+    assert_eq!(resp["server"]["pipelining_requests"], 1);
+    assert_eq!(resp["server"]["articles_per_request"], 4);
+    let resp = api
+        .post_json(&format!(
+            "{server}&pipeline_mode=sequential&pipelining_requests=1&articles_per_request=4"
+        ))
+        .await;
+    assert_eq!(resp["server"]["articles_per_request"], 4);
+    let resp = api
+        .post_json(&format!("{server}&adaptive_pipeline=0"))
+        .await;
+    assert_eq!(resp["server"]["pipelining_requests"], 4);
+    assert_eq!(resolved().articles_per_request, Some(4));
     assert_eq!(
         api.authed_post(&format!("{server}&pipeline_mode=unknown"))
             .send()

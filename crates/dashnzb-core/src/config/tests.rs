@@ -13,6 +13,64 @@ fn scan_limit_is_independent_from_repair_threads() {
 use super::*;
 
 #[test]
+fn sequential_servers_keep_the_editor_depth_but_downgrade_to_one_request() {
+    for prior in [None, Some(1), Some(6)] {
+        let mut cfg = Config::default();
+        cfg.servers.push(ServerConfig {
+            pipeline_mode: Some(PipelineMode::Sequential),
+            articles_per_request: prior,
+            max_pipeline_depth: 9,
+            ..Default::default()
+        });
+        let saved = toml::to_string(&cfg).unwrap();
+        let mut table = toml::from_str::<toml::Value>(&saved).unwrap();
+        let old = table["servers"][0].as_table_mut().unwrap();
+        old.remove("pipeline_mode");
+        old.remove("saved_pipeline_depth");
+        let old: ServerConfig = toml::Value::Table(old.clone()).try_into().unwrap();
+        assert_eq!(old.articles_per_request, Some(1));
+        assert!(!old.adaptive_pipeline);
+        assert_eq!(old.adaptive_pipeline_override, Some(false));
+
+        let mut loaded: Config = toml::from_str(&saved).unwrap();
+        assert_eq!(loaded.servers[0].articles_per_request, prior);
+        assert_eq!(loaded.servers[0].max_pipeline_depth, 9);
+        assert_eq!(
+            loaded
+                .runtime_server(loaded.servers[0].clone())
+                .articles_per_request,
+            Some(1)
+        );
+        assert_eq!(toml::to_string(&loaded).unwrap(), saved);
+        loaded.servers[0].pipeline_mode = Some(PipelineMode::Auto);
+        let restored = toml::to_string(&loaded).unwrap();
+        assert!(!restored.contains("saved_pipeline_depth"));
+        let restored: Config = toml::from_str(&restored).unwrap();
+        assert_eq!(restored.servers[0].articles_per_request, prior);
+        assert_eq!(restored.servers[0].adaptive_pipeline_override, Some(true));
+    }
+}
+
+#[test]
+fn original_sequential_server_file_still_uses_its_stored_override() {
+    let cfg: Config = toml::from_str(
+        r#"
+        [[servers]]
+        name = "server"
+        host = "news.example.org"
+        pipeline_mode = "sequential"
+        articles_per_request = 7
+    "#,
+    )
+    .unwrap();
+    assert_eq!(cfg.servers[0].articles_per_request, Some(7));
+    assert!(!cfg.servers[0].adaptive_pipeline);
+    let rewritten = toml::to_string(&cfg).unwrap();
+    let loaded: Config = toml::from_str(&rewritten).unwrap();
+    assert_eq!(loaded.servers[0].articles_per_request, Some(7));
+}
+
+#[test]
 fn redact_url_secrets_redacts_exact_api_query_param() {
     assert_eq!(
         redact_url_secrets("https://api.example.org/nzb/?id=123&user=alice&api=SecretVal99"),

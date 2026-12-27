@@ -183,11 +183,18 @@ fn upsert_server_from_params(
     if let Some(raw) = params.get("server_group") {
         srv.server_group = raw.trim().parse().unwrap_or_default();
     }
-    if let Some(pipe_raw) = params
+    // A round trip of get_config may contain both the inactive editor value
+    // and the effective compatibility depth (one for sequential requests).
+    let legacy_depth = params
         .get("pipelining_requests")
-        .or_else(|| params.get("pipelining"))
-        .or_else(|| params.get("articles_per_request"))
-    {
+        .or_else(|| params.get("pipelining"));
+    let editor_depth = params.get("articles_per_request");
+    let depth = if native_mode {
+        editor_depth.or(legacy_depth)
+    } else {
+        legacy_depth.or(editor_depth)
+    };
+    if let Some(pipe_raw) = depth {
         let trimmed = pipe_raw.trim();
         if native_mode && trimmed.is_empty() {
             srv.articles_per_request = None;

@@ -3,7 +3,8 @@ use crate::web_api;
 use axum::http::StatusCode;
 use dashnzb_core::config::{
     mask_secret, redact_url_secrets, CategoryConfig, Config, IndexerConfig, IpVersion,
-    NotificationChannel, NotificationChannelKind, ServerConfig, TlsVerifyLevel, SECRET_MASK,
+    NotificationChannel, NotificationChannelKind, PipelineMode, ServerConfig, TlsVerifyLevel,
+    SECRET_MASK,
 };
 use dashnzb_engine::engine::NzbEngine;
 use serde_json::{json, Map, Value};
@@ -11,6 +12,12 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 pub(super) fn server_to_config_json(s: &ServerConfig, cfg: &Config) -> Value {
+    let mode = s.configured_pipeline_mode();
+    let depth = if mode == Some(PipelineMode::Sequential) {
+        1
+    } else {
+        s.articles_per_request.unwrap_or(cfg.articles_per_request)
+    };
     json!({
         "name": s.name,
         "displayname": if s.display_name.is_empty() { s.name.clone() } else { s.display_name.clone() },
@@ -38,10 +45,10 @@ pub(super) fn server_to_config_json(s: &ServerConfig, cfg: &Config) -> Value {
         "enabled": s.enabled,
         "required": if s.required { 1 } else { 0 },
         "optional": if s.optional { 1 } else { 0 },
-        "pipelining_requests": s.articles_per_request.unwrap_or(cfg.articles_per_request),
+        "pipelining_requests": depth,
         "articles_per_request": s.articles_per_request,
-        "pipeline_mode": s.configured_pipeline_mode(),
-        "adaptive_pipeline": s.adaptive_pipeline_override.or((!s.adaptive_pipeline).then_some(false)),
+        "pipeline_mode": mode,
+        "adaptive_pipeline": mode.map(|m| matches!(m, PipelineMode::Auto | PipelineMode::Pipelined)),
         "adaptive_connections":s.adaptive_connections.or((!s.adaptive_pipeline && s.adaptive_pipeline_override.is_none()).then_some(false)),
         "max_pipeline_depth":s.max_pipeline_depth,
         "send_group": if s.send_group { 1 } else { 0 },

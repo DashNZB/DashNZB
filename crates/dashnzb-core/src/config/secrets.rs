@@ -279,11 +279,20 @@ fn percent_encode(raw: &str, space_as_plus: bool, lowercase_hex: bool) -> String
 /// `secrets` (raw, RFC 3986 percent-encoded upper/lower hex, and form-encoded `+` upper/lower hex)
 /// with [`SECRET_MASK`].
 pub fn scrub_secrets_in_text(text: &str, secrets: &[String]) -> String {
-    let mut out = redact_urls_in_text(text);
-    if secrets.is_empty() || out.is_empty() {
-        return out;
+    if text.is_empty() || secrets.is_empty() {
+        return redact_urls_in_text(text);
     }
+    secret_scrubber(secrets)(text)
+}
 
+/// Precompute the same longest-first masks once when rendering many fields.
+/// Keep this scoped to one configuration snapshot and never log its patterns.
+pub fn secret_scrubber(secrets: &[String]) -> impl Fn(&str) -> String {
+    let patterns = secret_patterns(secrets);
+    move |text| scrub_patterns(text, &patterns)
+}
+
+fn secret_patterns(secrets: &[String]) -> Vec<String> {
     let mut patterns: Vec<String> = Vec::with_capacity(secrets.len() * 5);
     for secret in secrets {
         if secret.is_empty() || secret == SECRET_MASK || is_secret_ref(secret) {
@@ -298,9 +307,16 @@ pub fn scrub_secrets_in_text(text: &str, secrets: &[String]) -> String {
     patterns.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
     patterns.dedup();
 
-    for pat in patterns {
-        if !pat.is_empty() && pat != SECRET_MASK && out.contains(&pat) {
-            out = out.replace(&pat, SECRET_MASK);
+    patterns
+}
+
+fn scrub_patterns(text: &str, patterns: &[String]) -> String {
+    let mut out = redact_urls_in_text(text);
+    if !out.is_empty() {
+        for pat in patterns {
+            if pat != SECRET_MASK && out.contains(pat) {
+                out = out.replace(pat, SECRET_MASK);
+            }
         }
     }
     out
@@ -1003,6 +1019,21 @@ impl Config {
 mod tests {
     use super::*;
     use crate::config::{IndexerConfig, RssFeedConfig, ServerConfig};
+
+    #[test]
+    fn reusable_scrubber_masks_overlaps_and_encoded_variants_across_fields() {
+        let scrubber = secret_scrubber(&["test/key".into(), "test/key 2".into(), "".into()]);
+        for value in ["test/key 2", "test%2Fkey%202", "test%2fkey+2", "test/key"] {
+            assert_eq!(
+                scrubber(&format!("Movie {value}")),
+                format!("Movie {SECRET_MASK}")
+            );
+        }
+        assert_eq!(scrubber(""), "");
+        assert!(
+            !scrubber("GET https://example.org/api?apikey=other_secret").contains("other_secret")
+        );
+    }
 
     #[test]
     fn idempotent_config_secret_migration_round_trips_and_cleans_orphans() {

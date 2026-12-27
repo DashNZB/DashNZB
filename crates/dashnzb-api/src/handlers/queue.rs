@@ -5,7 +5,7 @@ use super::{
 };
 use crate::web_api;
 use axum::http::StatusCode;
-use dashnzb_core::config::{collect_config_secrets, scrub_secrets_in_text, PostProcessLevel};
+use dashnzb_core::config::{collect_config_secrets, secret_scrubber, PostProcessLevel};
 use dashnzb_core::state::{JobRecord, JobStatus};
 use dashnzb_engine::engine::NzbEngine;
 use serde_json::{json, Value};
@@ -593,6 +593,8 @@ fn handle_queue_sync(
         .iter()
         .map(|(_, j)| j.bytes_total.saturating_sub(j.bytes_downloaded))
         .sum();
+    let cfg_snap = engine.config_snapshot();
+    let scrubber = std::cell::LazyCell::new(|| secret_scrubber(&collect_config_secrets(&cfg_snap)));
     let paged: Vec<Value> = paged_jobs
         .into_iter()
         .map(|(meta, j)| {
@@ -603,6 +605,7 @@ fn handle_queue_sync(
                 j,
                 engine,
                 is_local_unpack(j),
+                &*scrubber,
             );
             if standby.contains(&j.nzo_id) {
                 slot["standby"] = json!(true);
@@ -625,7 +628,6 @@ fn handle_queue_sync(
         })
         .collect();
 
-    let cfg_snap = engine.config_snapshot();
     let diag = engine.diagnostics();
     let bps = diag.current_bytes_per_sec;
     let eta_bytes: u64 = jobs
@@ -670,7 +672,6 @@ fn handle_queue_sync(
 
     // Running work is separate from download slots and their pagination.
     // Preserve the request's filters and never expose a work path or password.
-    let pp_secrets = std::cell::OnceCell::new();
     let active_progress: Vec<_> = pp_jobs
         .iter()
         .filter(|j| pp_running_ids.contains(&j.nzo_id))
@@ -678,7 +679,7 @@ fn handle_queue_sync(
             let progress = engine.postproc_progress(&j.nzo_id)?;
             Some(json!({
                 "nzo_id": j.nzo_id,
-                "filename": scrub_secrets_in_text(&j.name, pp_secrets.get_or_init(|| collect_config_secrets(&cfg_snap))),
+                "filename": scrubber(&j.name),
                 "progress": progress,
             }))
         })
@@ -743,6 +744,7 @@ fn job_to_queue_slot(
     j: &JobRecord,
     engine: &NzbEngine,
     local_unpack: bool,
+    scrubber: &impl Fn(&str) -> String,
 ) -> Value {
     let left = j.bytes_total.saturating_sub(j.bytes_downloaded);
     let pct = (j.bytes_downloaded * 100)
@@ -759,7 +761,6 @@ fn job_to_queue_slot(
     }
     let needs_password =
         j.status == JobStatus::Paused && is_password_failure_message(&j.fail_message);
-    let secrets = collect_config_secrets(&engine.config_snapshot());
     let status_label = api_status_label(j.status);
     json!({
         "index": index,
@@ -768,10 +769,10 @@ fn job_to_queue_slot(
         "needs_password": needs_password,
         "nzo_id": j.nzo_id,
         "unpackopts": j.pp_level.as_i32().to_string(),
-        "filename": scrub_secrets_in_text(&j.name, &secrets),
+        "filename": scrubber(&j.name),
         "status": status_label,
         "activity": if local_unpack { "UnpackingLocal" } else { status_label },
-        "fail_message": scrub_secrets_in_text(&j.fail_message, &secrets),
+        "fail_message": scrubber(&j.fail_message),
         "cat": j.category,
         "priority": j.priority.label(),
         "pp": j.pp_level.as_i32(),

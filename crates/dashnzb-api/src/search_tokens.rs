@@ -9,7 +9,7 @@ use dashnzb_core::config::{
     SECRET_MASK,
 };
 pub use dashnzb_core::config::{sanitize_upstream_field, scrub_secrets_in_text};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use url::Url;
 use uuid::Uuid;
 
@@ -229,7 +229,10 @@ impl std::fmt::Debug for SearchTokenEntry {
 /// Bounded, TTL-enforced, single-use store for search download tokens.
 #[derive(Debug)]
 pub struct SearchTokenStore {
-    entries: HashMap<String, SearchTokenEntry>,
+    entries: HashMap<String, (u64, SearchTokenEntry)>,
+    // The sequence breaks ties within a second without sorting by random token.
+    by_age: BTreeMap<(i64, u64), String>,
+    sequence: u64,
     max_capacity: usize,
     ttl_secs: i64,
 }
@@ -309,6 +312,7 @@ impl SearchTokenStore {
     pub(crate) fn lookup_valid(&self, token: &str, now: i64) -> Option<SearchTokenEntry> {
         self.entries
             .get(token)
+            .map(|(_, entry)| entry)
             .filter(|v| now.saturating_sub(v.created_at) < self.ttl_secs)
             .cloned()
     }
@@ -320,6 +324,8 @@ impl SearchTokenStore {
     pub fn with_limits(max_capacity: usize, ttl_secs: i64) -> Self {
         Self {
             entries: HashMap::new(),
+            by_age: BTreeMap::new(),
+            sequence: 0,
             max_capacity: max_capacity.max(1),
             ttl_secs: ttl_secs.max(1),
         }
@@ -327,27 +333,38 @@ impl SearchTokenStore {
 
     /// Remove all entries whose age is at least `ttl_secs`.
     pub fn prune_expired(&mut self, now_ts: i64) {
-        self.entries
-            .retain(|_, entry| now_ts.saturating_sub(entry.created_at) < self.ttl_secs);
+        while self
+            .by_age
+            .first_key_value()
+            .is_some_and(|(&(created, _), _)| now_ts.saturating_sub(created) >= self.ttl_secs)
+        {
+            self.evict_oldest();
+        }
+    }
+
+    fn evict_oldest(&mut self) {
+        if let Some((_, key)) = self.by_age.pop_first() {
+            self.entries.remove(&key);
+        }
+    }
+
+    fn remove(&mut self, token: &str) -> Option<SearchTokenEntry> {
+        let (seq, entry) = self.entries.remove(token)?;
+        self.by_age.remove(&(entry.created_at, seq));
+        Some(entry)
     }
 
     /// Insert an explicit token entry, pruning expired items and evicting oldest entries if full.
     pub fn insert_entry(&mut self, token: String, entry: SearchTokenEntry, now_ts: i64) {
         self.prune_expired(now_ts);
-        if !self.entries.contains_key(&token) && self.entries.len() >= self.max_capacity {
-            let target_len = self.max_capacity.saturating_sub(1);
-            let mut by_age: Vec<(String, i64)> = self
-                .entries
-                .iter()
-                .map(|(k, e)| (k.clone(), e.created_at))
-                .collect();
-            by_age.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-            let to_evict = self.entries.len().saturating_sub(target_len);
-            for (k, _) in by_age.into_iter().take(to_evict) {
-                self.entries.remove(&k);
-            }
+        self.remove(&token);
+        if self.entries.len() >= self.max_capacity {
+            self.evict_oldest();
         }
-        self.entries.insert(token, entry);
+        self.sequence = self.sequence.wrapping_add(1);
+        self.by_age
+            .insert((entry.created_at, self.sequence), token.clone());
+        self.entries.insert(token, (self.sequence, entry));
     }
 
     /// Mint a fresh random token from a pre-stripped [`TokenResourceRef`] bound to
@@ -392,7 +409,7 @@ impl SearchTokenStore {
 
     /// Consume `token` once and return its entry if it has not expired.
     pub fn take_valid(&mut self, token: &str, now_ts: i64) -> Option<SearchTokenEntry> {
-        let entry = self.entries.remove(token)?;
+        let entry = self.remove(token)?;
         if now_ts.saturating_sub(entry.created_at) < self.ttl_secs {
             Some(entry)
         } else {
@@ -410,7 +427,7 @@ impl SearchTokenStore {
 
     #[cfg(test)]
     pub fn peek(&self, token: &str) -> Option<&SearchTokenEntry> {
-        self.entries.get(token)
+        self.entries.get(token).map(|(_, entry)| entry)
     }
 }
 
@@ -590,6 +607,36 @@ mod tests {
             enabled: true,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn token_eviction_tracks_replacements_consumption_and_timestamp_ties() {
+        let mut store = SearchTokenStore::with_limits(2, 60);
+        let put = |s: &mut SearchTokenStore, key: &str, created_at| {
+            s.insert_entry(
+                key.into(),
+                SearchTokenEntry {
+                    indexer_id: "test".into(),
+                    credential_version: 1,
+                    resource: TokenResourceRef::ExternalUrl("https://example.org".into()),
+                    release_id: None,
+                    created_at,
+                },
+                created_at,
+            );
+        };
+        put(&mut store, "z", 100);
+        put(&mut store, "a", 100);
+        put(&mut store, "b", 100);
+        assert!(store.peek("z").is_none());
+        put(&mut store, "a", 125);
+        assert_eq!(store.by_age.len(), 2);
+        assert!(store.take_valid("b", 130).is_some());
+        put(&mut store, "older", 110);
+        store.prune_expired(170);
+        assert!(store.peek("older").is_none());
+        assert!(store.take_valid("a", 170).is_some());
+        assert!(store.by_age.is_empty());
     }
 
     #[test]

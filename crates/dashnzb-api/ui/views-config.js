@@ -1463,6 +1463,7 @@
 
   window.NZB_VIEWS_CONFIG_SHARED = {
     listField,
+    clearFieldError,
     markFieldError,
     revealError,
     optionLabel,

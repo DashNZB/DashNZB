@@ -976,7 +976,12 @@ test("views-config.js renders responsive cards with data-labels across config se
     requests.push(params);
     return { data: { result: { ok: true } } };
   };
-  app.collectFormParams = () => ({ display_name: "Renamed", host: "news.example.test" });
+  app.collectFormParams = () => ({
+    display_name: "Renamed", host: "news.example.test",
+    adaptive_pipeline: getEl("srv-adapt").value,
+    articles_per_request: getEl("srv-pipe").value,
+    max_pipeline_depth: getEl("srv-depth").value,
+  });
   click("[data-srv-edit]");
   assert.deepEqual(focusEditors, ["cfg-idx-form", "cfg-server-form"]);
   assert.deepEqual(scrolls, [1184, 1184]);
@@ -1015,6 +1020,24 @@ test("views-config.js renders responsive cards with data-labels across config se
   click("#btn-srv-new");
   await click("#btn-srv-test-form");
   assert.notEqual(requests[1].name, requests[3].name);
+  const requestMode = getEl("srv-adapt");
+  getEl("srv-pipe").value = "8";
+  getEl("srv-depth").value = "100";
+  requestMode.value = "sequential";
+  await requestMode.trigger("change");
+  assert.ok(getEl("srv-pipe").disabled && getEl("srv-depth").disabled);
+  await click("#btn-srv-test-form");
+  assert.equal(requests.at(-1).adaptive_pipeline, "sequential");
+  assert.ok(!("articles_per_request" in requests.at(-1)));
+  assert.ok(!("max_pipeline_depth" in requests.at(-1)));
+  requestMode.value = "0";
+  await requestMode.trigger("change");
+  assert.ok(!getEl("srv-pipe").disabled && !getEl("srv-depth").disabled);
+  assert.equal(getEl("srv-depth").value, "100");
+  getEl("srv-depth").value = "4";
+  await click("#btn-srv-test-form");
+  assert.equal(requests.at(-1).articles_per_request, "8");
+  assert.equal(requests.at(-1).max_pipeline_depth, "4");
   click("#btn-srv-cancel-edit");
   for (const [section, key, cancel] of [
     ["server", "srv", "btn-srv-cancel-edit"],

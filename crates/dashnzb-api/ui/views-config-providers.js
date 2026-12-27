@@ -196,10 +196,14 @@
 
     const srvForm = document.getElementById("cfg-server-form");
     const mode = document.getElementById("srv-adapt");
+    const sequential = () => mode?.value === "sequential";
     if (srvForm && mode) {
       const syncDepth = () => {
-        document.getElementById("srv-pipe").disabled = mode.value === "sequential";
-        document.getElementById("srv-depth").disabled = mode.value === "sequential";
+        for (const id of ["srv-pipe", "srv-depth"]) {
+          const input = document.getElementById(id);
+          input.disabled = sequential();
+          if (input.disabled) CFG.clearFieldError(input);
+        }
       };
       mode.addEventListener("change", syncDepth);
       syncDepth();
@@ -207,6 +211,11 @@
     let serverId = editing?.name;
     const buildServerParams = () => {
       const p = APP.collectFormParams(srvForm);
+      // Keep drafts for switching back, but never send inactive overrides.
+      if (sequential()) {
+        delete p.articles_per_request;
+        delete p.max_pipeline_depth;
+      }
       serverId ??= APP.newServerId();
       p.name = serverId;
       p.display_name ||= p.host;

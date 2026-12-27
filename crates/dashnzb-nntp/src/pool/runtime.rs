@@ -104,10 +104,11 @@ impl ProviderRuntime {
     }
 
     pub(super) fn new_with_default_depth(
-        cfg: ServerConfig,
+        mut cfg: ServerConfig,
         initial_stats: Option<&ServerStatsRecord>,
         default_pipeline_depth: usize,
     ) -> Self {
+        cfg.resolve_pipeline_mode(cfg.adaptive_pipeline);
         let max_conns = cfg.connections.max(1);
         let quota_bytes = cfg.quota_bytes;
         let base_depth = cfg
@@ -260,9 +261,10 @@ impl ProviderRuntime {
 
     pub(super) fn replace_config_and_reset_with_default_depth(
         &self,
-        cfg: ServerConfig,
+        mut cfg: ServerConfig,
         default_pipeline_depth: usize,
     ) {
+        cfg.resolve_pipeline_mode(cfg.adaptive_pipeline);
         let new_max = cfg.connections.max(1);
         let new_quota_bytes = cfg.quota_bytes;
         self.update_config(&cfg, default_pipeline_depth);

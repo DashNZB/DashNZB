@@ -157,6 +157,19 @@ pub enum PipelineMode {
 }
 
 impl ServerConfig {
+    /// Resolve explicit and legacy pipeline choices only on a runtime copy.
+    pub fn resolve_pipeline_mode(&mut self, inherited: bool) {
+        self.adaptive_pipeline = match self.configured_pipeline_mode() {
+            Some(PipelineMode::Sequential) => {
+                self.articles_per_request = Some(1);
+                false
+            }
+            Some(PipelineMode::Fixed) => false,
+            Some(PipelineMode::Auto | PipelineMode::Pipelined) => true,
+            None => inherited,
+        };
+    }
+
     pub fn configured_pipeline_mode(&self) -> Option<PipelineMode> {
         self.pipeline_mode.or_else(|| {
             self.adaptive_pipeline_override
@@ -1346,15 +1359,7 @@ impl Config {
         let legacy_fixed = server.pipeline_mode.is_none()
             && !server.adaptive_pipeline
             && server.adaptive_pipeline_override.is_none();
-        server.adaptive_pipeline = match server.configured_pipeline_mode() {
-            Some(PipelineMode::Sequential) => {
-                server.articles_per_request = Some(1);
-                false
-            }
-            Some(PipelineMode::Fixed) => false,
-            Some(PipelineMode::Auto | PipelineMode::Pipelined) => true,
-            None => self.adaptive_pipeline,
-        };
+        server.resolve_pipeline_mode(self.adaptive_pipeline);
         server.adaptive_connections = Some(
             server
                 .adaptive_connections

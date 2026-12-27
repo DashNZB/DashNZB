@@ -1,5 +1,41 @@
 use super::*;
 
+#[test]
+fn public_pool_entrypoints_honor_explicit_modes_without_global_resolution() {
+    use dashnzb_core::config::PipelineMode;
+    for mode in [
+        PipelineMode::Sequential,
+        PipelineMode::Fixed,
+        PipelineMode::Pipelined,
+        PipelineMode::Auto,
+    ] {
+        let mut cfg = make_server_cfg("provider", 119, 0, 1, 6);
+        cfg.pipeline_mode = Some(mode);
+        let adaptive = matches!(mode, PipelineMode::Pipelined | PipelineMode::Auto);
+        cfg.adaptive_pipeline = !adaptive;
+        let pool = ProviderPool::new(vec![cfg.clone()], ProxyConfig::default(), 2, 2, 0, &[]);
+        let expected = |n| {
+            if mode == PipelineMode::Sequential {
+                1
+            } else {
+                n
+            }
+        };
+        assert_eq!(
+            pool.provider_pipeline_status()["provider"].target_depth,
+            expected(6)
+        );
+        assert_eq!(pool.providers.lock()[0].is_adaptive_pipeline(), adaptive);
+        cfg.articles_per_request = Some(4);
+        pool.upsert_server(cfg);
+        assert_eq!(
+            pool.provider_pipeline_status()["provider"].target_depth,
+            expected(4)
+        );
+        assert_eq!(pool.providers.lock()[0].is_adaptive_pipeline(), adaptive);
+    }
+}
+
 #[tokio::test]
 async fn explicit_pipeline_refusals_replay_or_fail_over_without_losing_articles() {
     use dashnzb_core::config::PipelineMode;

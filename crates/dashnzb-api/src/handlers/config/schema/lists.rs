@@ -285,13 +285,14 @@ fn servers(cfg: &Config) -> List {
             &[
                 ("", "Use the global setting"),
                 ("1", "Automatic"),
-                ("pipelined", "Pipelined"),
-                ("sequential", "Sequential"),
+                ("pipelined", "Force pipelining"),
+                ("sequential", "One request at a time"),
                 ("0", "Fixed depth"),
             ],
-        ),
+        )
+        .help("Automatic and Force pipelining adjust the depth. After repeated refusals, Automatic sends one request at a time and Force pipelining pauses this server. Fixed depth never switches modes. One request at a time disables pipelining."),
         number("max_pipeline_depth", "Maximum pipeline depth", 0, Some(64))
-            .help("0 uses the global setting."),
+            .help("Also limits fixed depth. 0 uses the global setting."),
         choice("adaptive_connections", "Adaptive connections", POLICY),
         field("proxy_name", Kind::Choice, "Proxy").options(proxies),
         field("notes", Kind::Multiline, "Notes"),

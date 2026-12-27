@@ -995,6 +995,10 @@ test("views-config.js renders responsive cards with data-labels across config se
     articles_per_request: getEl("srv-pipe").value,
     max_pipeline_depth: getEl("srv-depth").value,
   });
+  const requestMode = getEl("srv-adapt");
+  const modeHelp = {};
+  requestMode.closest = () => ({ querySelector: () => modeHelp });
+  requestMode.value = "inherit";
   click("[data-srv-edit]");
   assert.deepEqual(focusEditors, ["cfg-idx-form", "cfg-server-form"]);
   assert.deepEqual(scrolls, [1184, 1184]);
@@ -1033,7 +1037,15 @@ test("views-config.js renders responsive cards with data-labels across config se
   click("#btn-srv-new");
   await click("#btn-srv-test-form");
   assert.notEqual(requests[1].name, requests[3].name);
-  const requestMode = getEl("srv-adapt");
+  const hints = new Set([modeHelp.title]);
+  assert.ok(modeHelp.title?.trim(), "initial mode hint");
+  for (const key of ["1", "pipelined", "sequential", "0"]) {
+    requestMode.value = key;
+    await requestMode.trigger("change");
+    assert.ok(modeHelp.title?.trim(), key);
+    hints.add(modeHelp.title);
+  }
+  assert.equal(hints.size, 5, "each request mode explains its own behavior");
   getEl("srv-pipe").value = "8";
   getEl("srv-depth").value = "100";
   requestMode.value = "sequential";

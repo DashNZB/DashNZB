@@ -63,7 +63,20 @@
   function renderServers(host, cfg, lockBanner) {
     const inherit = I18N.t("Inherit global default");
     const policyOptions = [[ "inherit", inherit ], ["1", I18N.t("Enabled")], ["0", I18N.t("Disabled")]];
-    const modes = [["inherit", inherit], ["1", I18N.t("Automatic")], ["pipelined", I18N.t("Pipelined")], ["sequential", I18N.t("Sequential")], ["0", I18N.t("Fixed depth")]];
+    const modes = [
+      ["inherit", inherit],
+      ["1", I18N.t("Automatic")],
+      ["pipelined", I18N.t("Force pipelining")],
+      ["sequential", I18N.t("One request at a time")],
+      ["0", I18N.t("Fixed depth")],
+    ];
+    const modeHelp = {
+      inherit: I18N.t("Uses the global request mode from Advanced settings."),
+      "1": I18N.t("Depth adjusts to the connection. After repeated refusals, requests run one at a time."),
+      pipelined: I18N.t("Depth adjusts to the connection. Repeated refusals pause this server. Select Automatic, save, then resume any paused downloads."),
+      sequential: I18N.t("Each connection waits for a reply before sending the next request. Depth settings do not apply."),
+      "0": I18N.t("The maximum depth also limits the fixed depth. If the server rejects pipelining, the mode stays fixed."),
+    };
     const policy = v => v == null ? "inherit" : String(Number(v));
     // Listed in the order the downloader tries them: priority 0 first; equal
     // priorities keep their configured order (Array.prototype.sort is stable).
@@ -73,6 +86,7 @@
     const days = new Intl.NumberFormat(I18N.locale(), { style: "unit", unit: "day" });
     const seconds = new Intl.NumberFormat(I18N.locale(), { style: "unit", unit: "second" });
     const editing = editingServerName ? servers.find((s) => s.name === editingServerName) || null : null;
+    const selectedMode = ({ auto: "1", fixed: "0" })[editing?.pipeline_mode] ?? editing?.pipeline_mode ?? policy(editing?.adaptive_pipeline);
     const proxyNames = new Set(cfg.proxy?.named_proxies || []);
     if (editing?.proxy_name) proxyNames.add(editing.proxy_name);
     const serverLabel = id => servers.find(s => s.name === id)?.displayname || id;
@@ -169,7 +183,7 @@
             ${uiField({ id: "srv-expire", param: "expire_date", trim: true, label: I18N.t("Expiry Date (YYYY-MM-DD)"), value: editing ? editing.expire_date || "" : "", placeholder: "YYYY-MM-DD" })}
             ${uiField({ id: "srv-quota", param: "quota", trim: true, label: I18N.t("Quota"), help: I18N.t("Quota (e.g. 500G or blank)"), value: editing ? editing.quota || "" : "" })}
             ${uiField({ id: "srv-pipe", param: "articles_per_request", trim: true, type: "number", min: 1, max: 64, placeholder: inherit, label: I18N.t("Pipelining Override"), help: I18N.t("Pipelining Override (blank=default)"), value: editing && editing.articles_per_request != null ? editing.articles_per_request : "" })}
-            ${uiSelect({ id: "srv-adapt", param: "adaptive_pipeline", label: I18N.t("NNTP request mode"), help: I18N.t("Automatic and Pipelined adapt the depth. After repeated refusals, Automatic switches to Sequential and Pipelined suspends the server until configuration reload."), options: modes, selected: ({ auto: "1", fixed: "0" })[editing?.pipeline_mode] ?? editing?.pipeline_mode ?? policy(editing?.adaptive_pipeline) })}
+            ${uiSelect({ id: "srv-adapt", param: "adaptive_pipeline", label: I18N.t("NNTP request mode"), help: modeHelp[selectedMode], options: modes, selected: selectedMode })}
             ${uiField({ id: "srv-depth", param: "max_pipeline_depth", type: "number", min: 1, max: 64, placeholder: inherit, label: I18N.t("Maximum pipeline depth"), value: editing?.max_pipeline_depth || "" })}
             ${uiSelect({ id: "srv-conns-auto", param: "adaptive_connections", label: I18N.t("Adaptive connections"), options: policyOptions, selected: policy(editing?.adaptive_connections) })}
             ${uiSelect({ id: "srv-use-proxy", param: "proxy_name", label: I18N.t("NNTP proxy"), options: [["global", inherit], ["direct", I18N.t("Direct")], ...Array.from(proxyNames, name => [name, name])], selected: editing?.use_proxy === false ? "direct" : editing?.proxy_name || "global" })}
@@ -198,15 +212,17 @@
     const mode = document.getElementById("srv-adapt");
     const sequential = () => mode?.value === "sequential";
     if (srvForm && mode) {
-      const syncDepth = () => {
+      const help = mode.closest?.(".field")?.querySelector(".field-help");
+      const syncMode = () => {
+        if (help) help.title = modeHelp[mode.value];
         for (const id of ["srv-pipe", "srv-depth"]) {
           const input = document.getElementById(id);
           input.disabled = sequential();
           if (input.disabled) CFG.clearFieldError(input);
         }
       };
-      mode.addEventListener("change", syncDepth);
-      syncDepth();
+      mode.addEventListener("change", syncMode);
+      syncMode();
     }
     let serverId = editing?.name;
     const buildServerParams = () => {

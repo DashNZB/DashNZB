@@ -1070,10 +1070,8 @@ impl ProviderPool {
                 pipelined_reply = false;
                 sent_times.clear();
                 provider.record_conn_closed();
-                provider.on_article_tried();
-                provider.on_article_failed();
-                // No BODY was confirmed. Restore the whole window without charging
-                // the article retry budget or losing the head on a 5xx response.
+                // Replay the whole window as unsent. Count an article failure
+                // only when the refusal also consumes an attempt.
                 to_send.extend(local_in_flight.drain(..));
                 if !self
                     .requeue_unsent_and_emit(&env, &mut to_send, &mut terminal_errors, &result_tx)

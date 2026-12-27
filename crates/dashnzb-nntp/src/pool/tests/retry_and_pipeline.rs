@@ -81,6 +81,19 @@ async fn explicit_pipeline_refusals_replay_or_fail_over_without_losing_articles(
             assert_eq!(name, if auto { "primary" } else { "backup" });
             assert_eq!(body, bodies[id]);
         }
+        // The replayed window is not an article attempt. Only forced mode
+        // incurs a terminal error, then the backup handles the entire batch.
+        let stats = pool.all_stats();
+        let primary_stats = stats.iter().find(|s| s.server_name == "primary").unwrap();
+        let backup_stats = stats.iter().find(|s| s.server_name == "backup").unwrap();
+        let successes = if auto { ids.len() as u64 } else { 0 };
+        let failures = u64::from(!auto);
+        assert_eq!(primary_stats.articles_tried, successes + failures);
+        assert_eq!(primary_stats.articles_success, successes);
+        assert_eq!(primary_stats.articles_failed, failures);
+        assert_eq!(primary_stats.articles_missing, 0);
+        assert_eq!(backup_stats.articles_tried, ids.len() as u64 - successes);
+        assert_eq!(backup_stats.articles_failed, 0);
         if auto {
             assert_eq!(status["primary"].target_depth, 1);
         } else {
@@ -138,6 +151,12 @@ async fn test_503_mid_pipeline_reconnects_and_retries_batch_and_stream() {
         let outcome = pool.fetch_batch(&ids, None, None).await;
         assert!(outcome.required_failure.is_none());
         assert_eq!(outcome.results.len(), 12);
+        // A real transient server error consumes a retry and stays visible.
+        let stats = &pool.all_stats()[0];
+        assert_eq!(stats.articles_tried, 13);
+        assert_eq!(stats.articles_success, 12);
+        assert_eq!(stats.articles_failed, 1);
+        assert_eq!(stats.articles_missing, 0);
         for (i, res) in outcome.results.iter().enumerate() {
             let (srv_name, data) = res.as_ref().expect("all articles should succeed");
             assert_eq!(srv_name, "primary");

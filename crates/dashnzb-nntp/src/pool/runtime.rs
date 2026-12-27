@@ -318,6 +318,7 @@ impl ProviderRuntime {
     pub(super) fn on_proxy_config_changed(&self) {
         {
             let _cfg_guard = self.config.lock();
+            self.clear_pipeline_rejections();
             let mut tls_cache = self.tls_config_cache.lock();
             let new_gen = self.slots.bump_generation();
             if let Some((ref mut g, _)) = *tls_cache {
@@ -1051,6 +1052,23 @@ mod tests {
                 assert_eq!(runtime.pipeline_depth_capped(2, false, None), 1);
                 assert_eq!(runtime.target_pipeline_depth(), 1);
             }
+            runtime.on_proxy_config_changed();
+            assert!(!runtime.pipeline_status().pipeline_rejected);
+            assert_eq!(runtime.target_pipeline_depth(), 6);
+            assert!(runtime.is_available(None));
+            // A refusal on a previous route cannot combine with one on the new route.
+            let generation = runtime.conn_generation();
+            assert!(runtime.retry_pipeline_refusal(generation));
+            runtime.on_proxy_config_changed();
+            assert!(runtime.retry_pipeline_refusal(generation));
+            assert!(runtime.retry_pipeline_refusal(runtime.conn_generation()));
+            assert!(!runtime.pipeline_status().pipeline_rejected);
+            assert_eq!(
+                runtime.retry_pipeline_refusal(runtime.conn_generation()),
+                auto
+            );
+            assert!(runtime.pipeline_status().pipeline_rejected);
+
             runtime.replace_config_and_reset(cfg);
             assert!(runtime.retry_pipeline_refusal(generation));
             assert!(runtime.retry_pipeline_refusal(runtime.conn_generation()));

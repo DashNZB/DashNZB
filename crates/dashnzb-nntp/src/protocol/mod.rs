@@ -61,22 +61,7 @@ impl NntpError {
             return false;
         };
         let reason = reason.to_ascii_lowercase();
-        matches!(code, "400" | "500" | "501" | "502" | "503")
-            && reason.contains("pipelin")
-            && [
-                "not support",
-                "unsupported",
-                "not allowed",
-                "not permitted",
-                "disabled",
-                "reject",
-                "denied",
-                "forbidden",
-                "no pipelin",
-                "too many pipelin",
-            ]
-            .iter()
-            .any(|phrase| reason.contains(phrase))
+        matches!(code, "400" | "500" | "501" | "502" | "503") && status::pipeline_refused(&reason)
     }
 
     /// Returns `true` if this error is a transient transport or server condition where

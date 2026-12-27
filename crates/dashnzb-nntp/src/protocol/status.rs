@@ -182,6 +182,71 @@ fn is_temporary_auth_unavailable(lower: &str) -> bool {
         || lower.contains("temporarily overloaded")
 }
 
+// Match a refusal of the command pattern itself. A mention of pipelining
+// elsewhere in an account, quota or connection error is not sufficient.
+pub(super) fn pipeline_refused(lower: &str) -> bool {
+    if !lower.contains("pipelin")
+        || has_quota_keyword(lower)
+        || [
+            "password",
+            "login",
+            "credential",
+            "authentication",
+            "account disabled",
+            "account suspended",
+            "account expired",
+            "too many connections",
+            "connection limit",
+        ]
+        .iter()
+        .any(|s| lower.contains(s))
+    {
+        return false;
+    }
+    if [
+        "too many pipelin",
+        "no pipelin",
+        "unsupported pipelin",
+        "rejecting pipelin",
+        "does not support pipelin",
+    ]
+    .iter()
+    .any(|s| lower.contains(s))
+    {
+        return true;
+    }
+    [
+        "pipelining",
+        "pipelined commands",
+        "pipelined requests",
+        "pipelined articles",
+        "pipeline",
+    ]
+    .iter()
+    .any(|subject| {
+        let Some((_, suffix)) = lower.split_once(subject) else {
+            return false;
+        };
+        let suffix = suffix.trim_start_matches([' ', ':', '-']);
+        let suffix = suffix
+            .strip_prefix("is ")
+            .or_else(|| suffix.strip_prefix("are "))
+            .unwrap_or(suffix);
+        [
+            "not support",
+            "unsupported",
+            "not allowed",
+            "not permitted",
+            "disabled",
+            "reject",
+            "denied",
+            "forbidden",
+        ]
+        .iter()
+        .any(|phrase| suffix.starts_with(phrase))
+    })
+}
+
 fn has_auth_keyword(lower: &str) -> bool {
     lower.contains("auth")
         || lower.contains("login")
@@ -250,16 +315,14 @@ impl StatusLine {
                 }
             }
             503 => NntpError::ServiceUnavailable(format!("{} {}", self.code, self.message)),
+            400 | 502 if pipeline_refused(&lower) => {
+                NntpError::Protocol(format!("{} {}", self.code, self.message))
+            }
             502 => {
                 if has_connection_limit_keyword(&lower) {
                     NntpError::ConnectionLimit(format!("{} {}", self.code, self.message))
                 } else if has_quota_keyword(&lower) {
                     NntpError::QuotaExceeded(format!("{} {}", self.code, self.message))
-                } else if lower.starts_with("pipelining rejected")
-                    || lower.starts_with("pipelining denied")
-                {
-                    // "rejected" and "denied" alone would be mistaken for account errors.
-                    NntpError::Protocol(format!("502 {}", self.message))
                 } else if has_auth_keyword(&lower) && is_temporary_auth_unavailable(&lower) {
                     NntpError::TemporaryAuthUnavailable(format!("{} {}", self.code, self.message))
                 } else if has_auth_keyword(&lower) {
@@ -275,13 +338,6 @@ impl StatusLine {
                     NntpError::ConnectionClosed
                 } else if has_quota_keyword(&lower) {
                     NntpError::QuotaExceeded(format!("{} {}", self.code, self.message))
-                } else if lower.contains("pipelin") {
-                    let err = NntpError::Protocol(format!("400 {}", self.message));
-                    if err.is_pipeline_refusal() {
-                        err
-                    } else {
-                        NntpError::ConnectionClosed
-                    }
                 } else {
                     NntpError::ConnectionClosed
                 }

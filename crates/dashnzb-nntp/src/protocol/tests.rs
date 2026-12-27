@@ -72,6 +72,10 @@ fn pipeline_refusal_requires_explicit_evidence() {
         "500 Pipelining not supported",
         "502 Pipelining disabled",
         "502 Pipelining rejected",
+        "502 Pipelined commands rejected",
+        "502 Pipelining not allowed for this account",
+        "502 Too many pipelined commands on this connection",
+        "400 Too many pipelined commands on this connection",
         "502 Pipelining denied",
         "400 No pipelining",
         "503 Pipelined commands not allowed",
@@ -98,6 +102,28 @@ fn pipeline_refusal_requires_explicit_evidence() {
             .classify_error()
             .is_pipeline_refusal());
     }
+}
+
+#[test]
+fn mentioning_pipelining_does_not_hide_auth_quota_or_connection_errors() {
+    let classify = |s: &str| StatusLine::parse(s.as_bytes()).unwrap().classify_error();
+    assert!(matches!(
+        classify("502 Authentication failed, pipelining disabled"),
+        NntpError::AuthFailed(_)
+    ));
+    assert!(matches!(
+        classify("502 Download quota exceeded; pipelining rejected"),
+        NntpError::QuotaExceeded(_)
+    ));
+    assert!(matches!(
+        classify("502 Too many connections, pipelining rejected"),
+        NntpError::ConnectionLimit(_)
+    ));
+    let response = StatusLine::parse(b"502 Pipelined commands rejected").unwrap();
+    assert!(matches!(
+        response.classify_auth_error(),
+        NntpError::AuthFailed(_)
+    ));
 }
 
 #[test]

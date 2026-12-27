@@ -13,7 +13,7 @@ use serde_json::{json, Map, Value};
 use std::collections::{HashMap, VecDeque};
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, oneshot, watch};
 
@@ -206,7 +206,7 @@ impl Runtime {
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         self.request_async(
             request_json,
-            Completion::new(move |result| {
+            Completion::inline(move |result| {
                 let _ = tx.send(result);
             }),
         );
@@ -414,12 +414,32 @@ fn parse_upload(value: &Value) -> Result<HostUpload, String> {
 
 type CompletionFn = Box<dyn FnOnce(Result<Value, FfiError>) + Send>;
 
+// The engine may not exist yet or may have stopped. Use only this runtime's
+// blocking pool: workers start on demand and retire when idle.
+static CALLBACKS: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {
+    tokio::runtime::Builder::new_current_thread()
+        .thread_name("dashnzb-callback")
+        .max_blocking_threads(4)
+        .build()
+        .expect("build callback worker pool")
+});
+
 /// Delivers a request result exactly once: through [`Completion::finish`], or as a
 /// `runtime.stopped` error when dropped unfinished.
 pub(crate) struct Completion(Option<CompletionFn>);
 
 impl Completion {
     pub(crate) fn new(f: impl FnOnce(Result<Value, FfiError>) + Send + 'static) -> Self {
+        // This also covers argument validation before Runtime::request_async
+        // and Drop on a cancelled task. Never reenter a submitting C caller.
+        Self::inline(move |result| {
+            CALLBACKS.spawn_blocking(move || f(result));
+        })
+    }
+
+    // A synchronous request may itself be made by a callback. Its private
+    // reply channel must not wait for a callback worker to become available.
+    fn inline(f: impl FnOnce(Result<Value, FfiError>) + Send + 'static) -> Self {
         Self(Some(Box::new(f)))
     }
 
@@ -581,7 +601,11 @@ mod tests {
     #[test]
     fn dropped_completion_reports_a_stopped_runtime() {
         let (tx, rx) = std::sync::mpsc::channel();
-        drop(Completion::new(move |r| tx.send(r).unwrap()));
-        assert_eq!(rx.recv().unwrap().unwrap_err().code, "runtime.stopped");
+        drop(Completion::new(move |r| {
+            tx.send((std::thread::current().id(), r)).unwrap()
+        }));
+        let (worker, result) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_ne!(worker, std::thread::current().id());
+        assert_eq!(result.unwrap_err().code, "runtime.stopped");
     }
 }

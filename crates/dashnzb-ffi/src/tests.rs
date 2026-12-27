@@ -144,10 +144,18 @@ fn embedded_runtime_reports_a_startup_failure() {
 }
 
 unsafe extern "C" fn send_to_channel(context: *mut c_void, response: *mut c_char) {
-    let tx = &*(context as *const mpsc::Sender<String>);
-    let text = CStr::from_ptr(response).to_str().unwrap().to_string();
-    dashnzb_string_free(response);
-    tx.send(text).unwrap();
+    let tx = Box::from_raw(context.cast::<mpsc::Sender<(std::thread::ThreadId, Value)>>());
+    let _ = tx.send((std::thread::current().id(), take(response)));
+}
+
+/// Every path, including validation before runtime lookup, must use a worker.
+unsafe fn async_answer(rt: *mut DashNzbRuntime, request: *const c_char) -> Value {
+    let (tx, rx) = mpsc::channel::<(std::thread::ThreadId, Value)>();
+    let ctx = Box::into_raw(Box::new(tx)).cast();
+    dashnzb_runtime_request_async(rt, request, Some(send_to_channel), ctx);
+    let (worker, answer) = rx.recv_timeout(WAIT).unwrap();
+    assert_ne!(worker, std::thread::current().id());
+    answer
 }
 
 /// Take an owned envelope from the C ABI.
@@ -173,21 +181,32 @@ fn c_abi_runs_requests_and_reports_errors() {
         let sync = take(dashnzb_runtime_request(rt, version.as_ptr()));
         assert_eq!(sync["ok"], true);
 
-        let (tx, rx) = mpsc::channel::<String>();
-        let ctx = &tx as *const mpsc::Sender<String> as *mut c_void;
-        dashnzb_runtime_request_async(rt, version.as_ptr(), Some(send_to_channel), ctx);
-        let answer: Value = serde_json::from_str(&rx.recv_timeout(WAIT).unwrap()).unwrap();
+        let answer = async_answer(rt, version.as_ptr());
         assert_eq!(answer["ok"], true);
         assert!(answer["result"]["version"].is_string());
-        // Malformed requests answer through the callback too.
-        dashnzb_runtime_request_async(rt, null_mut(), Some(send_to_channel), ctx);
-        let answer: Value = serde_json::from_str(&rx.recv_timeout(WAIT).unwrap()).unwrap();
-        assert_eq!(answer["code"], "request.invalid");
+        let bad_upload = c"{\"mode\":\"addfile\",\"file\":{\"name\":\"a\",\"base64\":\"!\"}}";
+        for request in [
+            std::ptr::null(),
+            c"\xff".as_ptr(),
+            c"{".as_ptr(),
+            bad_upload.as_ptr(),
+        ] {
+            assert_eq!(async_answer(rt, request)["code"], "request.invalid");
+        }
+        assert_eq!(
+            async_answer(null_mut(), version.as_ptr())["code"],
+            "request.invalid"
+        );
 
         let event = take(dashnzb_runtime_next_event(rt, 30_000));
         assert_eq!(event["result"]["kind"], "started");
 
         dashnzb_runtime_shutdown(rt);
+        (*rt).0.shutdown_and_join();
+        assert_eq!(
+            async_answer(rt, version.as_ptr())["code"],
+            "runtime.stopped"
+        );
         dashnzb_runtime_destroy(rt);
 
         let null_rt = take(dashnzb_runtime_request(null_mut(), version.as_ptr()));

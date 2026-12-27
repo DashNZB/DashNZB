@@ -148,13 +148,12 @@
     }
   }
 
-  // Read once at page load and kept until the session is authenticated, so a link
+  // Keep the URL state until the session is authenticated, so a link
   // opened before signing in still runs after sign-in.
   let pendingUrlSearch = null;
 
   function readUrlSearch() {
     const qs = new URLSearchParams(window.location.search);
-    if (![...qs.keys()].length) return null;
     const t = qs.get("t") || "search";
     const pending = {
       searchQuery: qs.get("q") || "",
@@ -165,6 +164,27 @@
     return pending;
   }
 
+  function restoreSearchLocation() {
+    const st = APP.state;
+    const restored = readUrlSearch();
+    const query = searchUrlQuery(restored);
+    // The inputs can contain unsent edits. Compare against the last submitted
+    // URL to reuse a matching result (or in-flight request) without a quota hit.
+    pendingUrlSearch = restored;
+    if (query === st.searchUrlQuery && (st.searchData || st.searchLoading)) return;
+    stopSearch();
+    searchRun = null;
+    cancelled = false;
+    st.searchData = null;
+    st.searchError = "";
+    st.searchOffset = 0;
+    st.searchUrlQuery = query;
+    searchIndexerFilter = "";
+    searchMinSize = 0;
+    searchSort = "default";
+    lastSearchRender = null;
+  }
+
   function fillSearchForm(st) {
     const qEl = document.getElementById("search-q");
     if (qEl) qEl.value = st.searchQuery || "";
@@ -172,6 +192,8 @@
       const el = document.getElementById(f.input);
       if (el) el.value = st[f.key] || "";
     }
+    lastSearchCapsRef = null;
+    lastSearchCapsLang = "";
     syncSearchFormControls(st, I18N.renderKey());
   }
 
@@ -179,9 +201,9 @@
     if (!pendingUrlSearch || st.authStatus !== "authenticated") return false;
     Object.assign(st, pendingUrlSearch);
     pendingUrlSearch = null;
-    st.searchOffset = 0;
     fillSearchForm(st);
-    if (!hasRunnableSearch(st)) return false;
+    if (st.searchData || st.searchLoading || !hasRunnableSearch(st)) return false;
+    st.searchOffset = 0;
     executeIndexerSearch();
     return true;
   }
@@ -1242,8 +1264,8 @@
   });
 
   window.addEventListener("DOMContentLoaded", () => {
-    if (APP.state.route.tab === "search") pendingUrlSearch = readUrlSearch();
+    if (APP.state.route.tab === "search" && window.location.search) pendingUrlSearch = readUrlSearch();
     bindSearchControls();
   });
-  SHARED.registerView({ renderSearch });
+  SHARED.registerView({ renderSearch, restoreSearchLocation });
 })();

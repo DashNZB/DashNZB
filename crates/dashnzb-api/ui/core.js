@@ -1135,6 +1135,7 @@
     }
     state.route = next;
     if (!push && Number.isInteger(targetPosition)) historyPosition = targetPosition;
+    if (!push && tab === "search") window.NZB_VIEWS_MAIN?.restoreSearchLocation?.();
     if (push) {
       const targetUrl = routeToPath(next);
       if (window.location.pathname + window.location.search !== targetUrl) {

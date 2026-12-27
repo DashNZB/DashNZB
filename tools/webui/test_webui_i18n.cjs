@@ -1500,6 +1500,56 @@ test("postproc-only retry menu action and modal checkbox disable NZB upload and 
   assert.doesNotMatch(openedModalOpts.bodyEl.innerHTML, /id="retry-postproc-only"/);
 });
 
+test("search history restores structured criteria, clears empty entries and ignores stale replies", async () => {
+  const { window, getEl, fireWindow, fireDomReady } = createWebUiHarness({
+    performance: { now: () => 0 },
+    async fetch() {
+      return { ok: true, status: 200, text: async () => '{"queue":{"slots":[]}}' };
+    },
+  });
+  fireDomReady();
+  const app = window.NZB_APP;
+  app.state.authStatus = "authenticated";
+  app.state.searchCapsLoaded = true;
+  app.state.route.tab = "queue";
+  window.NZB_VIEWS_MAIN.renderHeaderAndAuth = () => {};
+  const requests = [];
+  let resolveDelayed;
+  app.apiRequest = async (mode, params) => {
+    assert.equal(mode, "search_indexers");
+    requests.push(params);
+    if (params.q === "delayed") return new Promise(resolve => { resolveDelayed = resolve; });
+    return { ok: true, data: { search: { items: [], result: params.q } } };
+  };
+  async function visit(search) {
+    window.location.pathname = "/search";
+    window.location.search = search;
+    fireWindow("popstate");
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  await visit("?q=delayed");
+  const query = "?q=show&t=tvsearch&cat=5000&season=2&ep=3";
+  await visit(query);
+  assert.equal(requests[1].season, "2");
+  assert.equal(getEl("search-ep").value, "3");
+  assert.equal(getEl("search-cat").value, "5000");
+  assert.equal(getEl("search-type").value, "tvsearch");
+  resolveDelayed({ ok: true, data: { search: { items: [], result: "stale" } } });
+  await visit(query);
+  assert.equal(requests.length, 2);
+  assert.equal(app.state.searchData.result, "show");
+  await visit("?q=movie");
+  assert.equal(getEl("search-q").value, "movie");
+  assert.equal(getEl("search-ep").value, "");
+  assert.equal(getEl("search-cat").value, "");
+  assert.equal(getEl("search-type").value, "search");
+  assert.equal(app.state.searchData.result, "movie");
+  await visit("");
+  assert.equal(getEl("search-q").value, "");
+  assert.equal(app.state.searchData, null);
+  assert.equal(requests.length, 3);
+});
+
 test("failed indexer search clears stale results, pager, toolbar, and selections and disables actions while loading", async () => {
   const { window, getEl, fireDomReady } = createWebUiHarness();
   fireDomReady();

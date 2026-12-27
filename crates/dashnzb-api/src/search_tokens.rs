@@ -367,6 +367,19 @@ impl SearchTokenStore {
         self.entries.insert(token, (self.sequence, entry));
     }
 
+    pub(crate) fn capacity(&self) -> usize {
+        self.max_capacity
+    }
+
+    /// Reserve the entire page before issuing tokens, even if the wall clock
+    /// moved backwards. No item in this response can evict another.
+    pub(crate) fn reserve_page(&mut self, len: usize, now_ts: i64) {
+        self.prune_expired(now_ts);
+        while self.len() > self.max_capacity.saturating_sub(len) {
+            self.evict_oldest();
+        }
+    }
+
     /// Mint a fresh random token from a pre-stripped [`TokenResourceRef`] bound to
     /// `indexer_id` and `credential_version`.
     pub fn mint_from_resource(

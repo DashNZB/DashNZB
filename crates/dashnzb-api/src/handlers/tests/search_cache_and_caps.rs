@@ -11,6 +11,68 @@ use std::sync::Arc;
 use tempfile::TempDir;
 
 #[tokio::test]
+async fn merged_search_and_cache_hit_issue_only_redeemable_tokens() {
+    use crate::search_tokens::SearchTokenStore;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let origin = base.clone();
+    let server = tokio::spawn(async move {
+        let router = Router::new().fallback(any(move |uri: Uri| {
+            let key = uri.path().trim_start_matches('/');
+            let items: String = (0..2).map(|i| format!(
+                r#"<item><title>Movie.{key}.{i}</title><guid>{key}-{i}</guid><enclosure url="{origin}/api?t=get&amp;id={key}-{i}&amp;apikey=TESTKEY" length="4096" type="application/x-nzb"/></item>"#
+            )).collect();
+            async move {
+                ([(axum::http::header::CONTENT_TYPE, "application/rss+xml")],
+                 format!(r#"<rss version="2.0"><channel>{items}</channel></rss>"#))
+            }
+        }));
+        let _ = axum::serve(listener, router).await;
+    });
+    let tmp = TempDir::new().unwrap();
+    let mut cfg = Config::with_base_dir(tmp.path().join("data"));
+    cfg.api_key = "test-api-key".into();
+    cfg.nzb_key = "test-nzb-key".into();
+    cfg.search_enabled = true;
+    let state = ApiState::new(NzbEngine::new(cfg).unwrap());
+    *state.search_tokens.lock() = SearchTokenStore::with_limits(3, 3600);
+    let api = TestApiHarness::from_state(tmp, state).await;
+    for name in ["first", "second"] {
+        let resp = api
+            .post_form_json(
+                "mode=set_indexer",
+                &[
+                    ("name", name),
+                    ("url", &format!("{base}/{name}")),
+                    ("api_key", "TESTKEY"),
+                    ("enabled", "1"),
+                    ("use_proxy", "0"),
+                ],
+            )
+            .await;
+        assert_eq!(resp["status"], true, "{resp}");
+    }
+    for cached in [false, true] {
+        let response = api.get_json("mode=search_indexers&q=movie&limit=2").await;
+        let search = &response["search"];
+        assert_eq!(search["cached"], cached, "{response}");
+        let items = search["items"].as_array().unwrap();
+        assert_eq!(items.len(), 3, "{response}");
+        assert_eq!(search["total_available"], 4);
+        let tokens = api.state.search_tokens.lock();
+        assert_eq!(tokens.len(), 3);
+        for item in items {
+            let token = item["download_token"].as_str().unwrap();
+            let entry = tokens
+                .lookup_valid(token, jiff::Timestamp::now().as_second())
+                .unwrap();
+            assert_eq!(entry.release_id.as_deref(), item["guid"].as_str());
+        }
+    }
+    server.abort();
+}
+
+#[tokio::test]
 async fn test_indexer_use_proxy_false_bypasses_unreachable_global_proxy_for_search_and_download() {
     use dashnzb_core::state::JobStatus;
     use std::time::Duration;

@@ -149,6 +149,22 @@ pub(super) fn stream_search(
         .expect("static search response headers")
 }
 
+// Allocate one page under the lock. URL parsing, redaction and JSON
+// serialization happen outside the shared token store on both paths.
+fn issue_page_tokens(
+    state: &ApiState,
+    items: &mut [Value],
+    resources: Vec<(String, u64, TokenResourceRef, Option<String>)>,
+) {
+    let mut store = state.search_tokens.lock();
+    let now = jiff::Timestamp::now().as_second();
+    store.reserve_page(items.len(), now);
+    for (item, (id, version, resource, release_id)) in items.iter_mut().zip(resources) {
+        item["download_token"] =
+            Value::String(store.mint_from_resource(&id, version, resource, release_id, now));
+    }
+}
+
 async fn search_response(
     state: &ApiState,
     cfg: &Config,
@@ -211,6 +227,7 @@ async fn search_response(
         .map(|i| (i.name.to_ascii_lowercase(), i.clone()))
         .collect();
     let enabled_count = pre_indexers.len();
+    let capacity = state.search_tokens.lock().capacity();
     let pre_cache_key = SearchCacheKey::from_structured_request(&search_query, offset, limit, cfg);
 
     if !nocache && cfg.search_enabled && enabled_count > 0 {
@@ -225,42 +242,40 @@ async fn search_response(
                 .filter(|i| i.enabled && !i.id.is_empty())
                 .map(|i| (i.id.as_str(), i))
                 .collect();
-            let now_ts = jiff::Timestamp::now().as_second();
-            let mut safe_items: Vec<Value> = Vec::with_capacity(cached_items.len());
-            {
-                let mut token_store = state.search_tokens.lock();
-                token_store.prune_expired(now_ts);
-                for item in cached_items {
-                    let Some(&live_idx) = live_by_id.get(item.indexer_id.as_str()) else {
-                        continue;
-                    };
-                    if live_idx.credential_version != item.credential_version {
-                        continue;
-                    }
-                    let tok = token_store.mint_from_resource(
-                        &item.indexer_id,
-                        item.credential_version,
-                        item.resource,
-                        item.release_id,
-                        now_ts,
-                    );
-                    safe_items.push(json!({
-                        "indexer": item.indexer,
-                        "guid": item.guid,
-                        "title": item.title,
-                        "download_url": item.download_url,
-                        "download_token": tok,
-                        "thumbnail_url": item.thumbnail_url,
-                        "details_url": item.details_url,
-                        "metadata": item.metadata,
-                        "metadata_key": item.metadata_key,
-                        "password": item.password,
-                        "category": item.category,
-                        "size_bytes": item.size_bytes,
-                        "pub_date": item.pub_date,
-                    }));
+            let mut safe_items = Vec::with_capacity(cached_items.len().min(capacity));
+            let mut resources = Vec::with_capacity(safe_items.capacity());
+            for item in cached_items {
+                if safe_items.len() == capacity {
+                    break;
                 }
+                let Some(&live_idx) = live_by_id.get(item.indexer_id.as_str()) else {
+                    continue;
+                };
+                if live_idx.credential_version != item.credential_version {
+                    continue;
+                }
+                resources.push((
+                    item.indexer_id,
+                    item.credential_version,
+                    item.resource,
+                    item.release_id,
+                ));
+                safe_items.push(json!({
+                    "indexer": item.indexer,
+                    "guid": item.guid,
+                    "title": item.title,
+                    "download_url": item.download_url,
+                    "thumbnail_url": item.thumbnail_url,
+                    "details_url": item.details_url,
+                    "metadata": item.metadata,
+                    "metadata_key": item.metadata_key,
+                    "password": item.password,
+                    "category": item.category,
+                    "size_bytes": item.size_bytes,
+                    "pub_date": item.pub_date,
+                }));
             }
+            issue_page_tokens(state, &mut safe_items, resources);
             return (
                 StatusCode::OK,
                 json!({
@@ -305,6 +320,9 @@ async fn search_response(
                 let mut secrets = collect_indexer_secrets(&live.indexers);
                 secrets.extend(all_secrets.iter().cloned());
                 for item in step.items {
+                    if seen.len() == capacity {
+                        break;
+                    }
                     if !seen.insert(item.download_url.clone()) {
                         continue;
                     }
@@ -345,99 +363,96 @@ async fn search_response(
         .map(|i| (i.id.as_str(), i))
         .collect();
 
-    let now_ts = jiff::Timestamp::now().as_second();
-    let mut safe_items: Vec<Value> = Vec::with_capacity(res.items.len());
-    let mut cacheable_items: Vec<CachedSearchItem> = Vec::with_capacity(res.items.len());
-    let page_len = res.items.len();
+    let page_len = res.items.len().min(capacity);
+    let mut safe_items = Vec::with_capacity(page_len);
+    let mut resources = Vec::with_capacity(page_len);
+    let mut cacheable_items = Vec::with_capacity(page_len);
     let mut all_items_cache_safe = true;
-    {
-        let mut token_store = state.search_tokens.lock();
-        token_store.prune_expired(now_ts);
-        for it in res.items {
-            let Some(pre_idx) = pre_indexers.get(&it.indexer.to_ascii_lowercase()) else {
-                continue;
-            };
-            let Some(&live_idx) = post_by_id.get(pre_idx.id.as_str()) else {
-                continue;
-            };
-            if live_idx.credential_version != pre_idx.credential_version {
-                continue;
-            }
-            let resource = TokenResourceRef::from_download_url(live_idx, &it.download_url);
-            let mut item_secrets = all_secrets.clone();
-            item_secrets.extend(collect_url_secret_values(&it.download_url));
-            item_secrets.extend(collect_url_secret_values(&it.guid));
-            let release_id =
-                crate::search_tokens::release_id(live_idx, &resource, &it.guid, &item_secrets);
-            if !resource.is_cache_safe(&item_secrets) {
-                all_items_cache_safe = false;
-            }
-            let tok = token_store.mint_from_resource(
-                &live_idx.id,
-                live_idx.credential_version,
-                resource.clone(),
-                release_id.clone(),
-                now_ts,
-            );
-            let safe_indexer = sanitize_upstream_field(&it.indexer, &item_secrets);
-            let safe_guid = sanitize_search_guid(&it.guid, &item_secrets);
-            let safe_title = sanitize_upstream_field(&it.title, &item_secrets);
-            let safe_url =
-                sanitize_search_display_url(&it.indexer, &it.download_url, &item_secrets);
-            let details =
-                sanitize_thumbnail_url(Some(&it.details_url), &item_secrets).unwrap_or_default();
-            let thumb = it
-                .thumbnail_candidates
-                .iter()
-                .find_map(|c| sanitize_thumbnail_url(Some(c.as_str()), &item_secrets))
-                .or_else(|| sanitize_thumbnail_url(it.thumbnail_url.as_deref(), &item_secrets));
-            let safe_category = sanitize_upstream_field(&it.category, &item_secrets);
-            let mut metadata = it.metadata;
-            metadata.nfo &= release_id.is_some();
-            metadata.mediainfo &= release_id.is_some();
-            metadata
-                .fields
-                .retain(|(_, value)| sanitize_upstream_field(value, &item_secrets) == *value);
-            // Scope browser lookups to this result across token remints, never across refreshes.
-            let metadata_key = (metadata.nfo || metadata.mediainfo)
-                .then(|| uuid::Uuid::new_v4().simple().to_string());
-            safe_items.push(json!({
-                "indexer": safe_indexer,
-                "guid": safe_guid,
-                "title": safe_title,
-                "download_url": safe_url,
-                "download_token": tok,
-                "thumbnail_url": thumb,
-                "details_url": details,
-                "metadata": metadata,
-                "metadata_key": metadata_key,
-                "password": it.password,
-                "category": safe_category,
-                "size_bytes": it.size_bytes,
-                "pub_date": it.pub_date,
-            }));
-            if all_items_cache_safe {
-                cacheable_items.push(CachedSearchItem {
-                    indexer_id: live_idx.id.clone(),
-                    credential_version: live_idx.credential_version,
-                    resource,
-                    indexer: safe_indexer,
-                    guid: safe_guid,
-                    release_id,
-                    title: safe_title,
-                    download_url: safe_url,
-                    thumbnail_url: thumb,
-                    details_url: details,
-                    metadata,
-                    metadata_key,
-                    password: it.password,
-                    category: safe_category,
-                    size_bytes: it.size_bytes,
-                    pub_date: it.pub_date,
-                });
-            }
+    for it in res.items {
+        if safe_items.len() == capacity {
+            break;
+        }
+        let Some(pre_idx) = pre_indexers.get(&it.indexer.to_ascii_lowercase()) else {
+            continue;
+        };
+        let Some(&live_idx) = post_by_id.get(pre_idx.id.as_str()) else {
+            continue;
+        };
+        if live_idx.credential_version != pre_idx.credential_version {
+            continue;
+        }
+        let resource = TokenResourceRef::from_download_url(live_idx, &it.download_url);
+        let mut item_secrets = all_secrets.clone();
+        item_secrets.extend(collect_url_secret_values(&it.download_url));
+        item_secrets.extend(collect_url_secret_values(&it.guid));
+        let release_id =
+            crate::search_tokens::release_id(live_idx, &resource, &it.guid, &item_secrets);
+        if !resource.is_cache_safe(&item_secrets) {
+            all_items_cache_safe = false;
+        }
+        resources.push((
+            live_idx.id.clone(),
+            live_idx.credential_version,
+            resource.clone(),
+            release_id.clone(),
+        ));
+        let safe_indexer = sanitize_upstream_field(&it.indexer, &item_secrets);
+        let safe_guid = sanitize_search_guid(&it.guid, &item_secrets);
+        let safe_title = sanitize_upstream_field(&it.title, &item_secrets);
+        let safe_url = sanitize_search_display_url(&it.indexer, &it.download_url, &item_secrets);
+        let details =
+            sanitize_thumbnail_url(Some(&it.details_url), &item_secrets).unwrap_or_default();
+        let thumb = it
+            .thumbnail_candidates
+            .iter()
+            .find_map(|c| sanitize_thumbnail_url(Some(c.as_str()), &item_secrets))
+            .or_else(|| sanitize_thumbnail_url(it.thumbnail_url.as_deref(), &item_secrets));
+        let safe_category = sanitize_upstream_field(&it.category, &item_secrets);
+        let mut metadata = it.metadata;
+        metadata.nfo &= release_id.is_some();
+        metadata.mediainfo &= release_id.is_some();
+        metadata
+            .fields
+            .retain(|(_, value)| sanitize_upstream_field(value, &item_secrets) == *value);
+        // Scope browser lookups to this result across token remints, never across refreshes.
+        let metadata_key =
+            (metadata.nfo || metadata.mediainfo).then(|| uuid::Uuid::new_v4().simple().to_string());
+        safe_items.push(json!({
+            "indexer": safe_indexer,
+            "guid": safe_guid,
+            "title": safe_title,
+            "download_url": safe_url,
+            "thumbnail_url": thumb,
+            "details_url": details,
+            "metadata": metadata,
+            "metadata_key": metadata_key,
+            "password": it.password,
+            "category": safe_category,
+            "size_bytes": it.size_bytes,
+            "pub_date": it.pub_date,
+        }));
+        if all_items_cache_safe {
+            cacheable_items.push(CachedSearchItem {
+                indexer_id: live_idx.id.clone(),
+                credential_version: live_idx.credential_version,
+                resource,
+                indexer: safe_indexer,
+                guid: safe_guid,
+                release_id,
+                title: safe_title,
+                download_url: safe_url,
+                thumbnail_url: thumb,
+                details_url: details,
+                metadata,
+                metadata_key,
+                password: it.password,
+                category: safe_category,
+                size_bytes: it.size_bytes,
+                pub_date: it.pub_date,
+            });
         }
     }
+    issue_page_tokens(state, &mut safe_items, resources);
     let total_available = if page_len == safe_items.len() {
         res.total_available
     } else {

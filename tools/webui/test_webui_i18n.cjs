@@ -3372,6 +3372,59 @@ test("credential controls mask on leaving the page and clear even when revealed 
   assert.equal(field.value, "");
 });
 
+test("server messages translate through their templates and keep sent values", () => {
+  const source = read("i18n.js").replace(/const SERVER_TEMPLATES = \[[\s\S]*?\];\n/, `const SERVER_TEMPLATES = ${JSON.stringify([
+    "Download failed - {reason}",
+    "Download failed - Not on your server(s): {files}",
+    "Provider '{server}': {reason} (manual resume required)",
+  ])};\n`);
+  const sandbox = { NZB_LOCALES: { fr: {
+    "Authentication failed": "AUTH",
+    "Download failed - {reason}": "DL<{reason}>",
+    "Download failed - Not on your server(s): {files}": "MISSING<{files}>",
+    "Provider '{server}': {reason} (manual resume required)": "[{server}] {reason} / RESUME",
+  } } };
+  vm.runInNewContext(source, { window: sandbox, document: { documentElement: { lang: "en" } }, Intl });
+  const { message } = sandbox.NZB_I18N;
+  const msg = (text) => message.call(sandbox.NZB_I18N, text);
+  sandbox.NZB_PREFS = { get: () => ({ lang: "en" }) };
+  assert.equal(msg("Download failed - Authentication failed"), "Download failed - Authentication failed");
+  sandbox.NZB_PREFS = { get: () => ({ lang: "fr" }) };
+  assert.equal(msg(" Authentication failed\n"), "AUTH");
+  assert.equal(msg("Download failed - Authentication failed"), "DL<AUTH>");
+  assert.equal(msg("Download failed - Not on your server(s): a.rar, b.rar"), "MISSING<a.rar, b.rar>");
+  assert.equal(
+    msg("Provider 'Authentication failed': Authentication failed (manual resume required)"),
+    "[Authentication failed] AUTH / RESUME",
+  );
+  assert.equal(msg("Download failed - $& $1"), "DL<$& $1>");
+  assert.equal(msg("Provider 'a': b (manual resume required) extra"), "Provider 'a': b (manual resume required) extra");
+  assert.equal(msg(undefined), "");
+});
+
+test("API errors reach the user translated and keep the server's error code for callers", async () => {
+  let reply;
+  const { window } = createWebUiHarness({ async fetch() { return reply(); } });
+  const app = window.NZB_APP;
+  window.NZB_PREFS.get = () => ({ lang: "zh" });
+  const answer = (status, text) => () => ({ ok: status < 400, status, text: async () => text });
+  reply = answer(200, JSON.stringify({ status: false, error: "Authentication required (HTTP 401)" }));
+  let res = await app.apiRequest("queue");
+  assert.equal(res.error, catalogs.zh["Authentication required (HTTP 401)"]);
+  assert.equal(res.data.error, "Authentication required (HTTP 401)");
+  reply = answer(502, "<html><body><h1>502 Bad Gateway</h1></body></html>");
+  res = await app.apiRequest("queue");
+  assert.equal(res.error, "DashNZB 返回了意外的响应（HTTP 502）");
+  reply = answer(400, "Missing value\n");
+  assert.equal((await app.apiRequest("queue")).error, "Missing value");
+  reply = answer(500, "");
+  assert.equal((await app.apiRequest("queue")).error, "请求失败（HTTP 500）");
+  reply = () => { throw new TypeError("Failed to fetch"); };
+  res = await app.apiRequest("queue");
+  assert.ok(res.networkError);
+  assert.equal(res.error, catalogs.zh["Cannot reach DashNZB. Check that it is running and try again."]);
+});
+
 test("task failure summaries localize PAR2 counts and escape unrecognized diagnostics", () => {
   const { window } = createWebUiHarness();
   const render = window.NZB_VIEWS_SHARED.jobFailure;

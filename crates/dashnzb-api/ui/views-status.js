@@ -1119,7 +1119,7 @@
       headers: [I18N.t("Server"), I18N.t("State"), I18N.t("Active / Max"), I18N.t("networkSpeed"), I18N.t("Error")],
       emptyText: I18N.t("No servers configured."),
       rows: servers.map(
-        (sv) => `<tr><td data-label="${esc(I18N.t("Server"))}" class="col-job"><span class="job-title">${esc(sv.displayname || sv.servername)}</span>${providerPipeline(sv)}</td><td data-label="${esc(I18N.t("State"))}">${APP.serverStatePill(sv.serveractive, sv.pipeline)}</td><td data-label="${esc(I18N.t("Active / Max"))}" class="mono">${sv.serveractiveconn} / ${sv.servertotalconn}</td><td data-label="${esc(I18N.t("networkSpeed"))}" class="mono">${esc(I18N.formatSpeed(sv.serverbps || 0))}</td><td data-label="${esc(I18N.t("Error"))}" class="field-error${sv.servererror ? "" : " cell-empty"}">${esc(sv.servererror || "")}</td></tr>`
+        (sv) => `<tr><td data-label="${esc(I18N.t("Server"))}" class="col-job"><span class="job-title">${esc(sv.displayname || sv.servername)}</span>${providerPipeline(sv)}</td><td data-label="${esc(I18N.t("State"))}">${APP.serverStatePill(sv.serveractive, sv.pipeline)}</td><td data-label="${esc(I18N.t("Active / Max"))}" class="mono">${sv.serveractiveconn} / ${sv.servertotalconn}</td><td data-label="${esc(I18N.t("networkSpeed"))}" class="mono">${esc(I18N.formatSpeed(sv.serverbps || 0))}</td><td data-label="${esc(I18N.t("Error"))}" class="field-error${sv.servererror ? "" : " cell-empty"}">${esc(I18N.message(sv.servererror))}</td></tr>`
       ),
     });
     const serversHost = document.getElementById("st-servers-host");
@@ -1169,7 +1169,7 @@
     const warningsHtml = warnings.length
       ? `<div class="stack" id="st-warnings-scroll" style="max-height:220px;overflow:auto;">${warnings
           .slice(0, 30)
-          .map((w) => `<div class="detail-box">${w.type === "ERROR" ? `<span class="pill danger">${esc(I18N.t("Error"))}</span> ` : ""}<span class="muted">${esc(I18N.formatTimestamp(w.time))}</span><div>${esc(w.text)}</div></div>`)
+          .map((w) => `<div class="detail-box">${w.type === "ERROR" ? `<span class="pill danger">${esc(I18N.t("Error"))}</span> ` : ""}<span class="muted">${esc(I18N.formatTimestamp(w.time))}</span><div>${esc(I18N.message(w.text))}</div></div>`)
           .join("")}</div>`
       : `<div class="muted">${esc(I18N.t("No active warnings."))}</div>`;
     const warningsHost = document.getElementById("st-warnings-host");

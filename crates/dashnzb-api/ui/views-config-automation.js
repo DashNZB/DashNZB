@@ -375,7 +375,7 @@
       const d = r.data;
       out.innerHTML = d.matched
         ? `<div class="banner ok"><span>${esc(I18N.t("Matched rule"))} <strong>${esc(d.matched_rule)}</strong> → <code class="mono">${esc(d.preview_path)}</code></span></div>`
-        : `<div class="banner warn"><span>${esc(I18N.t("No rule matched"))}: ${esc(d.reason)} (fallback: <code class="mono">${esc(d.preview_path || "")}</code>)</span></div>`;
+        : `<div class="banner warn"><span>${esc(I18N.t("No rule matched"))}: ${esc(I18N.message(d.reason))} (fallback: <code class="mono">${esc(d.preview_path || "")}</code>)</span></div>`;
     });
   }
 

@@ -258,7 +258,6 @@
   "Dismiss notification": "ปิดการแจ้งเตือน",
   "Dismiss": "ปิด",
   "Aborted": "ยกเลิกกลางคันแล้ว",
-  "Network error: {error}": "ข้อผิดพลาดเครือข่าย: {error}",
   "Stale response ignored": "ข้ามการตอบกลับที่ล้าสมัยแล้ว",
   "Authentication required (HTTP 401)": "ต้องยืนยันตัวตน (HTTP 401)",
   "Operation failed": "ดำเนินการไม่สำเร็จ",
@@ -1762,5 +1761,8 @@
   "Open DashNZB over HTTPS or localhost to enter DNS credentials.": "เปิด DashNZB ผ่าน HTTPS หรือ localhost เพื่อกรอกข้อมูลรับรอง DNS",
   "Test failed: {reason}": "การทดสอบล้มเหลว: {reason}",
   "And {count} more": "และอีก {count} รายการ",
-  "Refreshed": "รีเฟรชแล้ว"
+  "Refreshed": "รีเฟรชแล้ว",
+  "Cannot reach DashNZB. Check that it is running and try again.": "เชื่อมต่อ DashNZB ไม่ได้ ตรวจสอบว่า DashNZB กำลังทำงานอยู่ แล้วลองอีกครั้ง",
+  "Unexpected response from DashNZB (HTTP {status})": "DashNZB ตอบกลับไม่ตรงตามที่คาดไว้ (HTTP {status})",
+  "Request failed (HTTP {status})": "คำขอล้มเหลว (HTTP {status})"
 }

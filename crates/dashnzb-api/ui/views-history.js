@@ -841,7 +841,7 @@
         restart: I18N.t("Download again"),
       }[d.plan];
       const password = d.kind === "password" && plan;
-      body.innerHTML = `<p>${esc(I18N.jobText(item.fail_message || ""))}</p>
+      body.innerHTML = `<p>${esc(I18N.jobText(I18N.message(item.fail_message)))}</p>
         <strong>${esc(recoveryAdvice(d.kind))}</strong>
         ${d.total ? `<p>${esc(I18N.t("Verified articles"))} · ${d.verified} / ${d.total}</p>` : ""}
         ${password ? uiField({ id: "recovery-password", type: "password", autocomplete: "new-password", label: I18N.t("Archive password") }) : ""}

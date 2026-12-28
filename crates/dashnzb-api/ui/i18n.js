@@ -281,6 +281,45 @@
     return catalog && Object.hasOwn(catalog, source) ? catalog[source] : source;
   }
 
+  // Server messages that carry values, written as the server writes them. Each one is a
+  // catalog key. {reason}, {error} and {detail} hold a server message that is translated
+  // in turn. Every other value, such as a server or file name, is shown as sent.
+  const SERVER_TEMPLATES = [];
+  const NESTED_MESSAGES = new Set(["reason", "error", "detail"]);
+  let serverPatterns = null;
+
+  // The template with the most fixed text wins, so a specific message is not read as a
+  // general one that happens to match it.
+  function compiledServerTemplates() {
+    serverPatterns ||= SERVER_TEMPLATES.map((source) => {
+      const parts = source.split(/\{(\w+)\}/);
+      const pattern = parts.map((part, i) => (i % 2 ? "([\\s\\S]+?)" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("");
+      return {
+        source,
+        names: parts.filter((_, i) => i % 2),
+        re: new RegExp(`^${pattern}$`),
+        fixed: parts.filter((_, i) => i % 2 === 0).join("").length,
+      };
+    }).sort((a, b) => b.fixed - a.fixed);
+    return serverPatterns;
+  }
+
+  function translateServerMessage(source, catalog) {
+    const text = String(source ?? "").trim();
+    if (!catalog || !text) return text;
+    if (Object.hasOwn(catalog, text)) return catalog[text];
+    for (const tpl of compiledServerTemplates()) {
+      const match = Object.hasOwn(catalog, tpl.source) && tpl.re.exec(text);
+      if (!match) continue;
+      const values = {};
+      tpl.names.forEach((name, i) => {
+        values[name] = NESTED_MESSAGES.has(name) ? translateServerMessage(match[i + 1], catalog) : match[i + 1];
+      });
+      return catalog[tpl.source].replace(/\{(\w+)\}/g, (_, name) => values[name]);
+    }
+    return text;
+  }
+
   function formatScaled(value, base, units, reference = 0) {
     if (!Number.isFinite(value) || value <= 0) return `0 ${units[0]}`;
     // Near a limit like 1 MiB/s keep its unit on both sides of the boundary.
@@ -321,10 +360,11 @@
       const label = translate(source, this.getLang());
       return values ? label.replace(/\{(\w+)\}/g, (_, name) => values[name]) : label;
     },
-    // Only known diagnostic messages have translations. Preserve arbitrary server output.
+    // Only known server messages have translations. Preserve arbitrary server output.
     message(source) {
-      return translate(source, this.getLang());
+      return translateServerMessage(source, window.NZB_LOCALES?.[this.getLang()]);
     },
+    serverTemplates: Object.freeze(SERVER_TEMPLATES),
     settingLabel(key, lang, section = false) {
       const source = section ? EN.configNav[key] : (typeof EN[key] === "string" ? EN[key] : key);
       return translate(source, lang).replace("{column}", translate("Age / Script", lang));

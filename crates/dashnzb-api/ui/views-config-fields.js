@@ -666,7 +666,7 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
     panel.innerHTML = `
       <h2>HTTPS</h2>
       <div class="muted">${esc(status.join(" · "))}</div>
-      ${r.data.last_error ? `<div class="banner warn">${esc(r.data.last_error)} ${r.data.retry_at ? esc(date(r.data.retry_at)) : ""}</div>` : ""}
+      ${r.data.last_error ? `<div class="banner warn">${esc(I18N.message(r.data.last_error))} ${r.data.retry_at ? esc(date(r.data.retry_at)) : ""}</div>` : ""}
       <form id="cfg-https-form" class="stack">
         <div class="grid-3">
           ${uiSelect({ id: "tls-mode", labelHtml: `HTTPS ${timingNote("restart")}`, options: modes, selected: s.mode })}
@@ -783,7 +783,7 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
         if (!current() || !form.isConnected || response.stale) return;
         if (!response.ok) {
           report.className = "banner danger";
-          report.textContent = I18N.t("Test failed: {reason}", { reason: response.error ? I18N.message(response.error) : I18N.t("Unknown failure") });
+          report.textContent = I18N.t("Test failed: {reason}", { reason: response.error || I18N.t("Unknown failure") });
           return;
         }
         const { checked, owner } = response.data;

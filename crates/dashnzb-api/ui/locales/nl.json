@@ -258,7 +258,6 @@
   "Dismiss notification": "Melding sluiten",
   "Dismiss": "Sluiten",
   "Aborted": "Afgebroken",
-  "Network error: {error}": "Netwerkfout: {error}",
   "Stale response ignored": "Verouderd antwoord genegeerd",
   "Authentication required (HTTP 401)": "Authenticatie vereist (HTTP 401)",
   "Operation failed": "Bewerking mislukt",
@@ -1762,5 +1761,8 @@
   "Open DashNZB over HTTPS or localhost to enter DNS credentials.": "Open DashNZB via HTTPS of localhost om DNS-inloggegevens in te voeren.",
   "Test failed: {reason}": "Test mislukt: {reason}",
   "And {count} more": "En nog {count}",
-  "Refreshed": "Vernieuwd"
+  "Refreshed": "Vernieuwd",
+  "Cannot reach DashNZB. Check that it is running and try again.": "DashNZB is niet bereikbaar. Controleer of het actief is en probeer het opnieuw.",
+  "Unexpected response from DashNZB (HTTP {status})": "Onverwacht antwoord van DashNZB (HTTP {status})",
+  "Request failed (HTTP {status})": "Verzoek mislukt (HTTP {status})"
 }

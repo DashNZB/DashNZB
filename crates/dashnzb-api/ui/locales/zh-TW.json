@@ -258,7 +258,6 @@
   "Dismiss notification": "取消通知",
   "Dismiss": "取消",
   "Aborted": "已中止",
-  "Network error: {error}": "網路錯誤：{error}",
   "Stale response ignored": "已忽略過期響應",
   "Authentication required (HTTP 401)": "需要身份驗證 (HTTP 401)",
   "Operation failed": "操作失敗",
@@ -1762,5 +1761,8 @@
   "Open DashNZB over HTTPS or localhost to enter DNS credentials.": "請透過 HTTPS 或 localhost 開啟 DashNZB，再輸入 DNS 憑證。",
   "Test failed: {reason}": "測試失敗：{reason}",
   "And {count} more": "還有 {count} 項",
-  "Refreshed": "已重新整理"
+  "Refreshed": "已重新整理",
+  "Cannot reach DashNZB. Check that it is running and try again.": "無法連線到 DashNZB。請確認它正在執行，然後再試一次。",
+  "Unexpected response from DashNZB (HTTP {status})": "DashNZB 傳回了非預期的回應（HTTP {status}）",
+  "Request failed (HTTP {status})": "請求失敗（HTTP {status}）"
 }

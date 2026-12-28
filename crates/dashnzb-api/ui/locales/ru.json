@@ -258,7 +258,6 @@
   "Dismiss notification": "Удалить уведомление",
   "Dismiss": "Закрыть",
   "Aborted": "Прервано",
-  "Network error: {error}": "Ошибка сети: {error}",
   "Stale response ignored": "Игнорирование устаревшего ответа",
   "Authentication required (HTTP 401)": "Требуется аутентификация (HTTP 401)",
   "Operation failed": "Операция не удалась",
@@ -1762,5 +1761,8 @@
   "Open DashNZB over HTTPS or localhost to enter DNS credentials.": "Откройте DashNZB по HTTPS или через localhost, чтобы ввести учётные данные DNS.",
   "Test failed: {reason}": "Тест не удался: {reason}",
   "And {count} more": "И ещё {count}",
-  "Refreshed": "Обновлено"
+  "Refreshed": "Обновлено",
+  "Cannot reach DashNZB. Check that it is running and try again.": "Не удаётся подключиться к DashNZB. Убедитесь, что он запущен, и повторите попытку.",
+  "Unexpected response from DashNZB (HTTP {status})": "Неожиданный ответ от DashNZB (HTTP {status})",
+  "Request failed (HTTP {status})": "Запрос не выполнен (HTTP {status})"
 }

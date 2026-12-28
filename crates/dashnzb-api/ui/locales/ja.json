@@ -258,7 +258,6 @@
   "Dismiss notification": "通知を閉じる",
   "Dismiss": "閉じる",
   "Aborted": "中止",
-  "Network error: {error}": "ネットワークエラー: {error}",
   "Stale response ignored": "有効期限切れの応答を無視",
   "Authentication required (HTTP 401)": "認証が必要（HTTP 401）",
   "Operation failed": "オペレーション失敗",
@@ -1762,5 +1761,8 @@
   "Open DashNZB over HTTPS or localhost to enter DNS credentials.": "DNS の認証情報を入力するには、HTTPS または localhost で DashNZB を開いてください。",
   "Test failed: {reason}": "テスト失敗：{reason}",
   "And {count} more": "ほか {count} 件",
-  "Refreshed": "更新しました"
+  "Refreshed": "更新しました",
+  "Cannot reach DashNZB. Check that it is running and try again.": "DashNZB に接続できません。起動していることを確認して、もう一度お試しください。",
+  "Unexpected response from DashNZB (HTTP {status})": "DashNZB から予期しない応答がありました（HTTP {status}）",
+  "Request failed (HTTP {status})": "リクエストに失敗しました（HTTP {status}）"
 }

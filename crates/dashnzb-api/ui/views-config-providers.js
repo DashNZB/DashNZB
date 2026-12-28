@@ -133,7 +133,7 @@
                   <div>${policyTags}</div>
                   <div class="muted">${esc(I18N.t("Active"))}: ${Number(live.serveractiveconn || 0)}/${sv.connections} (${esc(I18N.t("Idle"))} ${Number(live.serveridleconn || 0)}) · ${esc(I18N.formatSpeed(live.serverbps || 0))}</div>
                   ${sv.enabled ? APP.pipelineNotice(live.pipeline) : ""}
-                  ${live.servererror ? `<div class="field-error">${esc(live.servererror)}</div>` : ""}
+                  ${live.servererror ? `<div class="field-error">${esc(I18N.message(live.servererror))}</div>` : ""}
                 </td>
                 <td data-label="${esc(I18N.t("Priority / Policy"))}" class="server-policy">
                   <div>${esc(I18N.t("Priority"))} ${esc(sv.priority)}</div>
@@ -316,7 +316,7 @@
           banner.innerHTML = `<div class="banner info"><span>${esc(I18N.t("Testing NNTP connection (configuration will NOT be modified)..."))}</span></div>`;
           const r = await APP.apiRequest("test_server", buildServerParams(), { method: "POST" });
           const tr = (r.data && r.data.result) || { ok: false, category: "error", message: r.error };
-          banner.innerHTML = `<div class="banner ${tr.ok ? "ok" : "danger"}" role="${tr.ok ? "status" : "alert"}"><span><strong>[${esc(tr.category)}]</strong> ${esc(tr.message)} (${esc(I18N.t("Configuration unchanged"))})</span></div>`;
+          banner.innerHTML = `<div class="banner ${tr.ok ? "ok" : "danger"}" role="${tr.ok ? "status" : "alert"}"><span><strong>[${esc(tr.category)}]</strong> ${esc(I18N.message(tr.message))} (${esc(I18N.t("Configuration unchanged"))})</span></div>`;
           btn.disabled = false;
         },
       },

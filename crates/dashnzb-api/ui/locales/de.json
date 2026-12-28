@@ -258,7 +258,6 @@
   "Dismiss notification": "Benachrichtigung ausblenden",
   "Dismiss": "Ausblenden",
   "Aborted": "Abgebrochen",
-  "Network error: {error}": "Netzwerkfehler: {error}",
   "Stale response ignored": "Veraltete Antwort ignoriert",
   "Authentication required (HTTP 401)": "Authentifizierung erforderlich (HTTP 401)",
   "Operation failed": "Vorgang fehlgeschlagen",
@@ -1762,5 +1761,8 @@
   "Open DashNZB over HTTPS or localhost to enter DNS credentials.": "Öffne DashNZB über HTTPS oder localhost, um DNS-Zugangsdaten einzugeben.",
   "Test failed: {reason}": "Test fehlgeschlagen: {reason}",
   "And {count} more": "Und {count} weitere",
-  "Refreshed": "Aktualisiert"
+  "Refreshed": "Aktualisiert",
+  "Cannot reach DashNZB. Check that it is running and try again.": "DashNZB ist nicht erreichbar. Prüfe, ob es läuft, und versuche es erneut.",
+  "Unexpected response from DashNZB (HTTP {status})": "Unerwartete Antwort von DashNZB (HTTP {status})",
+  "Request failed (HTTP {status})": "Anfrage fehlgeschlagen (HTTP {status})"
 }

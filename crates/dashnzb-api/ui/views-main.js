@@ -210,7 +210,7 @@
       if (pauseReasonEl) {
         const reasonText = q.paused ? notableReason(q.pause_reason || (q.quota_paused ? I18N.t("Quota reached") : "")) : "";
         pauseReasonEl.hidden = !reasonText;
-        pauseReasonEl.textContent = reasonText ? I18N.t("pausedBecause", { reason: reasonText }) : "";
+        pauseReasonEl.textContent = reasonText ? I18N.t("pausedBecause", { reason: I18N.message(reasonText) }) : "";
       }
 
       // Sync global pause/resume button states

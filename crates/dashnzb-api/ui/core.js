@@ -884,7 +884,7 @@
         networkError: true,
         httpStatus: 0,
         stale: idSeq !== state.identitySeq,
-        error: tr("Network error: {error}", { error: err?.message || String(err) }),
+        error: tr("Cannot reach DashNZB. Check that it is running and try again."),
       };
     }
 
@@ -896,7 +896,7 @@
       const stale = () => idSeq !== state.identitySeq || isTokenStale(tok) || tok?.signal.aborted;
       try {
         const data = await readSearchStream(resp, opts.onSearchFrame, stale);
-        return { ok: data.status, httpStatus: resp.status, stale: stale(), data, error: data.error };
+        return { ok: data.status, httpStatus: resp.status, stale: stale(), data, error: displayError(data.error) };
       } catch {
         return { ok: false, stale: stale(), error: tr("Search failed") };
       }
@@ -907,7 +907,7 @@
         if (idSeq !== state.identitySeq || isTokenStale(tok)) return { stale: true, ok: false };
         return { ok: true, blob };
       } catch (err) {
-        return { ok: false, error: tr("Network error: {error}", { error: err.message }) };
+        return { ok: false, error: tr("Cannot reach DashNZB. Check that it is running and try again.") };
       }
     }
     let data = null;
@@ -918,7 +918,9 @@
     try {
       data = text ? JSON.parse(text) : {};
     } catch (_) {
-      data = { status: false, error: text.slice(0, 300) || `HTTP ${resp.status}` };
+      // A proxy or the HTTP layer can answer with plain text or an HTML page. Keep the text.
+      const plain = /^\s*</.test(text) ? "" : text.trim().slice(0, 300);
+      data = { status: false, error: plain || tr("Unexpected response from DashNZB (HTTP {status})", { status: resp.status }) };
     }
 
     if (typeof data?.error === "string") data.error = window.NZB_I18N.jobText(data.error);
@@ -929,7 +931,7 @@
     }
 
     if (resp.status === 401 && mode !== "auth" && mode !== "login" && !allowErrorStatus) {
-      handleUnauthorized(data && data.error ? data.error : tr("Authentication required (HTTP 401)"));
+      handleUnauthorized(data && data.error ? displayError(data.error) : tr("Authentication required (HTTP 401)"));
     }
 
     return {
@@ -939,9 +941,15 @@
       data,
       error: ok
         ? ""
-        : (data && data.error) ||
-          (businessFailed ? tr("Operation failed") : `HTTP ${resp.status}`),
+        : displayError(data && data.error) ||
+          (businessFailed ? tr("Operation failed") : tr("Request failed (HTTP {status})", { status: resp.status })),
     };
+  }
+
+  // `data.error` stays as the server sent it, because callers compare it with error codes.
+  // The returned `error` is for display.
+  function displayError(value) {
+    return typeof value === "string" ? window.NZB_I18N.message(value) : value;
   }
 
   function clearAllSensitiveState() {

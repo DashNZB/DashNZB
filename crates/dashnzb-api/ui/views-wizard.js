@@ -300,7 +300,7 @@
               (hCheck.data.history.slots || []).find((h) => h.nzo_id === firstId);
             if (histMatch) {
               const cls = histMatch.status === "Failed" ? "danger" : "ok";
-              out.innerHTML = `<div class="banner ${cls}" role="${cls === "danger" ? "alert" : "status"}"><span>${esc(I18N.t("URL fetch"))} ${esc(I18N.stageLabel(histMatch.status))}: ${esc(I18N.jobText(histMatch.fail_message || histMatch.name))}</span></div>`;
+              out.innerHTML = `<div class="banner ${cls}" role="${cls === "danger" ? "alert" : "status"}"><span>${esc(I18N.t("URL fetch"))} ${esc(I18N.stageLabel(histMatch.status))}: ${esc(I18N.jobText(histMatch.fail_message ? I18N.message(histMatch.fail_message) : histMatch.name))}</span></div>`;
               break;
             }
           }
@@ -957,7 +957,7 @@
           const res = await APP.apiRequest("test_server", readWizParams(), { method: "POST" });
           if (res.stale || revision !== testedRevision || !out.isConnected) return;
           const result = res.data?.result || { ok: false, category: "error", message: res.error };
-          out.innerHTML = `<div class="banner ${result.ok ? "ok" : "danger"}"><span>[${esc(result.category)}] ${esc(result.message)}</span></div>`;
+          out.innerHTML = `<div class="banner ${result.ok ? "ok" : "danger"}"><span>[${esc(result.category)}] ${esc(I18N.message(result.message))}</span></div>`;
         } finally {
           btn.disabled = false;
         }

@@ -511,11 +511,11 @@
         });
         if (APP.getIdentitySeq() !== startIdentity) return;
         if (!resp.ok) {
-          let errMsg = `HTTP ${resp.status}`;
+          let errMsg = I18N.t("Request failed (HTTP {status})", { status: resp.status });
           try {
             const txt = await resp.text();
             const parsed = txt ? JSON.parse(txt) : null;
-            if (parsed && parsed.error) errMsg = parsed.error;
+            if (parsed && parsed.error) errMsg = I18N.message(parsed.error);
           } catch (_) {}
           APP.showToast(`${I18N.t("Backup download failed")}: ${errMsg}`, "danger", true);
           return;

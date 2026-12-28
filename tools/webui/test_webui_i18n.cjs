@@ -3465,7 +3465,69 @@ const SERVER_MESSAGES = [
   "SOCKS5 proxy authentication required or rejected offered methods",
   "HTTP CONNECT proxy authentication required (407)",
   "Missing server host",
-  "Cannot reuse stored server password when testing a different host, port, or weakened TLS verification; provide explicit credentials",
+  "Cannot reuse stored server password when testing a different host, port, or weakened TLS verification; provide explicit credentials",  "Invalid username or password",
+  "Web username/password login is not configured on this instance. Use an API key instead.",
+  "Could not update web sessions",
+  "Session operation failed",
+  "Auto-backup status check failed",
+  "Auto-backup execution failed",
+  "Auto-backup download failed",
+  "Auto-backup restore preview failed",
+  "Auto-backup restore failed",
+  "Uploaded backup restore preview failed",
+  "Uploaded backup restore failed",
+  "No SQLite backup file was uploaded",
+  "Pause or wait for active downloads and post-processing to finish before compacting the database",
+  "Pause or wait for active downloads and post-processing to finish before restoring a backup",
+  "SQLite storage maintenance failed",
+  "SQLite storage maintenance failed due to a storage error",
+  "At least one automatic backup target (config TOML or state DB) must be enabled",
+  "Redacted config TOML snapshots are download-only and cannot be restored directly",
+  "Automatic backup directory failed security validation",
+  "Invalid or unsupported automatic backup filename",
+  "Backup file is not a valid DashNZB state database snapshot",
+  "Requested automatic backup file was not found",
+  "Uploaded backup exceeds maximum restore size",
+  "Automatic backup exceeds maximum download size",
+  "Automatic backup operation failed due to a storage error",
+  "Auto-backup API request failed",
+  "External configuration modification denied",
+  "Failed to persist configuration",
+  "Local access required",
+  "Listen host cannot be empty",
+  "HTTP and HTTPS require distinct ports",
+  "Invalid IANA time zone",
+  "Expected an absolute backup directory",
+  "Invalid speed limit: use bytes per second or a size such as 5M",
+  "Choose an executable file in the scripts directory",
+  "Sorting template cannot be empty",
+  "Could not save proxy",
+  "The uploaded configuration file is empty",
+  "The uploaded configuration file is too large",
+  "Uploaded INI file must be valid UTF-8 text",
+  "INI content is empty",
+  "Failed to update history",
+  "History unavailable",
+  "Retry plan changed",
+  "No saved NZB",
+  "Cannot export NZB",
+  "NZB already queued or history entry unavailable",
+  "Cannot rerun history entry",
+  "File selection is unavailable or the job is busy",
+  "Cannot read file progress",
+  "Queue selection changed or incompatible",
+  "Invalid queue selection",
+  "Pause exceeds 365 days",
+  "Upload timed out",
+  "Too many concurrent uploads",
+  "Enable bandwidth diagnostics and configure a valid public test path first",
+  "Save a public test hostname first",
+  "Network diagnostics already running",
+  "DNS lookup failed",
+  "No reachable public HTTPS address",
+  "No enabled sorting rules configured",
+  "Could not extract movie/TV/date metadata from sample name",
+  "No enabled sorting rule matched the category and media type",
 ];
 
 // Messages the server assembles from separate literals, listed with each literal as written.
@@ -3499,8 +3561,8 @@ function rustSources() {
       if (entry.name === "target" || entry.name.startsWith(".")) continue;
       const path = join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (entry.name !== "tests") walk(path);
-      } else if (entry.name.endsWith(".rs") && !/(^|_)tests?(_|\.rs$)/.test(entry.name)) {
+        if (!/^tests?(_|$)/.test(entry.name)) walk(path);
+      } else if (entry.name.endsWith(".rs") && !/^tests?(_|\.rs$)|_tests\.rs$/.test(entry.name)) {
         out.push(readFileSync(path, "utf8"));
       }
     }
@@ -3603,4 +3665,26 @@ test("server tests and connection errors read in the chosen language", () => {
   for (const file of ["views-config-providers.js", "views-wizard.js"]) {
     assert.doesNotMatch(read(file), /\b(?:tr|result)\.category\b/, file);
   }
+});
+
+test("errors from settings, backups, sign-in and uploads read in the chosen language", () => {
+  const { window } = createWebUiHarness();
+  const zh = catalogs.zh;
+  const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, name) => values[name]);
+  window.NZB_PREFS.get = () => ({ lang: "zh" });
+  const message = (text) => window.NZB_I18N.message(text);
+  assert.equal(message("Invalid username or password"), zh["Invalid username or password"]);
+  assert.equal(
+    message("Too many failed login attempts; retry after 240s"),
+    fill(zh["Too many failed login attempts; retry after {seconds}s"], { seconds: "240" }),
+  );
+  assert.equal(
+    message("Invalid NZB file 'a.nzb': Parse error: missing <segments>"),
+    fill(zh["Invalid NZB file '{file}': {error}"], {
+      file: "a.nzb",
+      error: fill(zh["Parse error: {error}"], { error: "missing <segments>" }),
+    }),
+  );
+  assert.equal(message("Invalid NZB file 'a.nzb'"), fill(zh["Invalid NZB file '{file}'"], { file: "a.nzb" }));
+  assert.doesNotMatch(read("views-config-automation.js"), /\(fallback:/);
 });

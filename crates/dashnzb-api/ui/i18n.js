@@ -343,6 +343,21 @@
     "Failed connecting to {host}:{port}: {error}",
     "DNS resolve failed for {host}:{port}: {error}",
     "TLS handshake failed: {error}",
+    // Errors from settings, backups, sign-in and uploads
+    "Too many failed login attempts; retry after {seconds}s",
+    "NNTP HTTP CONNECT requires a valid http:// proxy URL: {error}",
+    "Could not stage the uploaded configuration: {error}",
+    "INI payload exceeds maximum size of {bytes} bytes",
+    "File upload exceeds maximum size of {bytes} bytes",
+    "Invalid NZB file '{file}': {error}",
+    "Invalid NZB file '{file}'",
+    "Parse error: {error}",
+    "I/O error: {error}",
+    "Disk full: {error}",
+    "Storage error: {error}",
+    "Database error: {error}",
+    "Saved notification channel '{name}' not found",
+    "RSS feed '{name}' not found",
   ];
   const NESTED_MESSAGES = new Set(["reason", "error", "detail"]);
   let serverPatterns = null;

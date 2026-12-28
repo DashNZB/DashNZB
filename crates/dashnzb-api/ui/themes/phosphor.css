@@ -216,6 +216,7 @@
 /* CRT glow on text in dark mode only. */
 [data-ui="phosphor"][data-mode="dark"] body {
   text-shadow: 0 0 6px rgba(60, 255, 122, 0.18);
+  --scanlines: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.14) 0 1px, transparent 1px 3px);
 }
 [data-ui="phosphor"][data-mode="dark"] body::after {
   content: "";
@@ -223,7 +224,31 @@
   inset: 0;
   z-index: 3000;
   pointer-events: none;
-  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.14) 0 1px, transparent 1px 3px);
+  background: var(--scanlines);
+}
+
+/* Keep thumbnails above the page scanlines but below sticky navigation and dialogs. */
+[data-ui="phosphor"][data-mode="dark"] body:has(
+  #panel-search:not([hidden]) .search-thumb:not([hidden]),
+  .image-overlay
+) {
+  &::after { z-index: 3; }
+  & .search-thumb { z-index: 4; }
+
+  /* Higher stacking contexts paint their own scanlines. In the viewer the
+     backdrop sits behind the photo, with controls in front of it. */
+  & .image-overlay { background-image: var(--scanlines); }
+  & :is(
+    .app-nav, .topbar, .menu-pop, #toast-container, .app-hint, .drop-overlay,
+    .modal-backdrop:not(.image-overlay), .image-viewer .modal-header, .image-controls
+  )::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+    background: var(--scanlines);
+  }
 }
 
 /* Header bar: `dashnzb` prompt + [1]queue [2]add … keyboard hints. */

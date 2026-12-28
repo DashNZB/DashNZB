@@ -284,7 +284,46 @@
   // Server messages that carry values, written as the server writes them. Each one is a
   // catalog key. {reason}, {error} and {detail} hold a server message that is translated
   // in turn. Every other value, such as a server or file name, is shown as sent.
-  const SERVER_TEMPLATES = [];
+  const SERVER_TEMPLATES = [
+    // Why downloads are paused
+    "Provider '{server}': {reason} (manual resume required)",
+    "Temporarily paused (auto-retry once) - provider '{server}': {reason}",
+    "Temporarily paused (auto-retry) - provider '{server}': {reason}",
+    "Waiting for provider '{server}' (auto-retry): {reason}",
+    "Provider '{server}' authentication failed: {reason}",
+    "Required server '{server}' failed: {reason}",
+    "Schedule {name}",
+    "Global download quota ({bytes} bytes) reached",
+    // Why a job failed or stopped
+    "Download failed - {reason}",
+    "Download failed - Not on your server(s): incomplete file(s) not covered by PAR2: {files}",
+    "Download failed - Provider '{server}' temporarily unavailable after repeated retries: {reason}",
+    "Download disk full: {error}",
+    "Destination disk full: {error}",
+    "Recursive unpack depth {depth} failed, archive requires a password",
+    "Unpacking failed: decryption or integrity check failed (tried password sources: {sources})",
+    "Recursive unpack depth {depth} failed: decryption or integrity check failed (tried password sources: {sources})",
+    "Unpack failed: {error}",
+    "Recursive unpack depth {depth} failed: {error}",
+    "Post-processing script '{script}' failed with exit code {code}",
+    "Duplicate ignored: {reason}",
+    "Duplicate rejected: {reason}",
+    "Smart duplicate match ({key}) in queue",
+    "Smart duplicate match ({key}) in history",
+    "Rejected by pre-queue script '{script}'",
+    "Marked failed by pre-queue script '{script}'",
+    "Empty NZB file {file}",
+    "URL Fetching failed; {reason}",
+    // Warnings
+    "Download paused for '{job}': {reason}",
+    "Duplicate NZB ignored: {name}",
+    "Duplicate NZB paused: {name}",
+    "Duplicate NZB rejected: {name}",
+    "Incomplete NZB file '{file}' salvaged: {detail}",
+    "API access denied for {ip} (HTTP {code})",
+    "DashNZB {version} is available",
+    "Scheduled automatic backup failed (retrying in {seconds}s): {error}",
+  ];
   const NESTED_MESSAGES = new Set(["reason", "error", "detail"]);
   let serverPatterns = null;
 

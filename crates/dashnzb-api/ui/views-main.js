@@ -48,10 +48,11 @@
     if (show) el.textContent = text;
   }
 
-  // "Manual pause" is the user's own doing; only an unrequested pause needs a banner.
+  // A pause the user asked for here, in the desktop app or with a timer needs no banner;
+  // the state line already says when a timed pause ends.
   function notableReason(reason) {
     const r = String(reason || "").trim();
-    return r && !/^manual pause/i.test(r) ? r : "";
+    return r && !/^(manual pause|timed pause)/i.test(r) && r !== "Desktop" ? r : "";
   }
 
   function freeSpace(q) {

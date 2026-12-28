@@ -3437,3 +3437,125 @@ test("task failure summaries localize PAR2 counts and escape unrecognized diagno
   assert.doesNotMatch(render("DashNZB_nzo_" + "a".repeat(32)), /DashNZB_nzo_/);
   assert.equal(render(""), "");
 });
+
+// Server messages the WebUI translates word for word.
+const SERVER_MESSAGES = [
+  "Queue API pause",
+  "Queue API pause_all",
+  "Insufficient free space in the download folder",
+  "Global download quota reached",
+  "Download failed - Not on your server(s)",
+  "No enabled/available NNTP servers",
+  "Job contains no downloadable files (missing or empty NZB)",
+  "Paused: missing articles with no usable recovery data",
+  "Post-processing was aborted by the user",
+  "Duplicate ignored: identical release or group already completed",
+  "Exact title or NZB content match",
+  "Exact NZB backup filename match",
+  "Placeholder job was removed before fetch finished",
+  "Indexer configuration changed; please re-run search and re-submit",
+  "Saved download credentials are no longer available; please re-submit the URL",
+  "Unwanted extension in NZB",
+  "Queue recovery failed. Background workers are stopped until automatic retry succeeds.",
+];
+
+// Messages the server assembles from separate literals, listed with each literal as written.
+const ASSEMBLED_MESSAGES = {
+  "Unpacking failed, archive requires a password": ['"Unpacking failed"', '"{prefix}, archive requires a password"'],
+  "Download disk full: {error}": ['"Download disk full: "'],
+  "Destination disk full: {error}": ['"Destination disk full: "'],
+  "Recursive unpack depth {depth} failed, archive requires a password": [
+    '"Recursive unpack depth {d} failed"',
+    '"{prefix}, archive requires a password"',
+  ],
+  "Unpacking failed: decryption or integrity check failed (tried password sources: {sources})": [
+    '"Unpacking failed"',
+    '"{prefix}: decryption or integrity check failed (tried password sources: {})"',
+  ],
+  "Recursive unpack depth {depth} failed: decryption or integrity check failed (tried password sources: {sources})": [
+    '"Recursive unpack depth {d} failed"',
+    '"{prefix}: decryption or integrity check failed (tried password sources: {})"',
+  ],
+  "Duplicate NZB paused: {name}": ['"Duplicate NZB {action}: {safe_job_name}"', '"paused"'],
+  "Duplicate NZB rejected: {name}": ['"Duplicate NZB {action}: {safe_job_name}"', '"rejected"'],
+};
+
+function rustSources() {
+  const { readdirSync } = require("node:fs");
+  const out = [];
+  (function walk(dir) {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === "target" || entry.name.startsWith(".")) continue;
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== "tests") walk(path);
+      } else if (entry.name.endsWith(".rs") && !/(^|_)tests?(_|\.rs$)/.test(entry.name)) {
+        out.push(readFileSync(path, "utf8"));
+      }
+    }
+  })(join(__dirname, "../../crates"));
+  return out.join("\n");
+}
+
+test("translated server messages still match what the server sends", () => {
+  const rust = rustSources();
+  const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  for (const text of SERVER_MESSAGES) assert.ok(rust.includes(JSON.stringify(text)), text);
+  for (const template of i18n.serverTemplates) {
+    if (ASSEMBLED_MESSAGES[template]) continue;
+    // A Rust format string with any argument where the template has a name.
+    const pattern = new RegExp('"' + template.split(/\{[a-z]+\}/).map(escape).join('\\{[^{}"]*\\}') + '"');
+    assert.match(rust, pattern, template);
+  }
+  for (const [text, pieces] of Object.entries(ASSEMBLED_MESSAGES)) {
+    for (const piece of pieces) assert.ok(rust.includes(piece), `${text}: ${piece}`);
+  }
+  for (const [lang, catalog] of Object.entries(catalogs)) {
+    for (const text of [...SERVER_MESSAGES, ...Object.keys(ASSEMBLED_MESSAGES), ...i18n.serverTemplates]) {
+      assert.ok(Object.hasOwn(catalog, text), `${lang}: ${text}`);
+    }
+  }
+});
+
+test("failure and pause reasons translate in place with nested reasons and sent values", () => {
+  const { window, getEl, fireDomReady } = createWebUiHarness();
+  fireDomReady();
+  const app = window.NZB_APP;
+  const zh = catalogs.zh;
+  const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, name) => values[name]);
+  window.NZB_PREFS.get = () => ({ lang: "zh" });
+  const message = (text) => window.NZB_I18N.message(text);
+  assert.equal(message("Download failed - Not on your server(s)"), zh["Download failed - Not on your server(s)"]);
+  assert.equal(
+    message("Provider 'news.invalid': No enabled/available NNTP servers (manual resume required)"),
+    fill(zh["Provider '{server}': {reason} (manual resume required)"], {
+      server: "news.invalid",
+      reason: zh["No enabled/available NNTP servers"],
+    }),
+  );
+  assert.equal(
+    message("Duplicate ignored: Smart duplicate match (show.s01e01) in history"),
+    fill(zh["Duplicate ignored: {reason}"], {
+      reason: fill(zh["Smart duplicate match ({key}) in history"], { key: "show.s01e01" }),
+    }),
+  );
+  assert.match(window.NZB_VIEWS_SHARED.jobFailure("Unpack failed: <bad>"), /&lt;bad&gt;/);
+
+  app.state.authStatus = "authenticated";
+  getEl("topbar-alerts").children = [];
+  for (const key of ["disk", "quota", "pp", "eta"]) getEl("stat-" + key).closest = () => getEl("tile-" + key);
+  const banner = (queue) => {
+    app.state.queue = { paused: true, slots: [], ...queue };
+    window.NZB_VIEWS_MAIN.renderHeaderAndAuth();
+    const el = getEl("stat-pause-reason");
+    return el.hidden ? null : el.textContent;
+  };
+  const paused = (reason) => fill(zh["Paused: {reason}"], { reason });
+  for (const reason of ["Manual pause", "Manual pause all", "Manual pause (timer cancelled)", "Timed pause (15m)", "Desktop"]) {
+    assert.equal(banner({ pause_reason: reason }), null, reason);
+  }
+  assert.equal(banner({ pause_reason: "Schedule nightly" }), paused(fill(zh["Schedule {name}"], { name: "nightly" })));
+  assert.equal(banner({ pause_reason: "Queue API pause" }), paused(zh["Queue API pause"]));
+  assert.equal(banner({ pause_reason: "", quota_paused: true }), paused(zh["Quota reached"]));
+  assert.equal(banner({ pause_reason: "Some new reason" }), paused("Some new reason"));
+});

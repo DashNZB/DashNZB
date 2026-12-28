@@ -141,13 +141,13 @@
     metric(I18N.t("perfWire"), (_, t) => t.hedge_copy_wire_bytes, n => I18N.formatBytes(n));
     metric(I18N.t("perfFirstWin"), (_, t) => t.hedge_first_win_ms);
     metric(I18N.t("perfDisk"), p => p.disk_write_p95_ms);
-    metric("SQLite · COMMIT", p => p.db_commit_ms);
-    metric("Direct Unpack", p => p.direct_unpack_ms);
+    metric(I18N.t("perfDbCommit"), p => p.db_commit_ms);
+    metric(I18N.t("perfDirectUnpack"), p => p.direct_unpack_ms);
     metric(I18N.t("perfDrain"), p => p.direct_unpack_drain_ms);
-    metric("PAR2 · " + I18N.t("Download"), p => p.supplemental_par2_download_ms);
-    metric("PAR2 · " + I18N.t("Verify"), p => p.par2_verify_ms);
+    metric(I18N.t("perfPar2Download"), p => p.supplemental_par2_download_ms);
+    metric(I18N.t("perfPar2Verify"), p => p.par2_verify_ms);
     metric(I18N.t("perfReread"), p => p.par2_reread_bytes, n => I18N.formatBytes(n));
-    metric("PAR2 · " + I18N.t("Repair"), p => p.par2_repair_ms);
+    metric(I18N.t("perfPar2Repair"), p => p.par2_repair_ms);
     metric(I18N.t("Unpack"), p => p.unpack_ms);
     metric(I18N.t("Publish"), p => p.publish_ms);
     metric(I18N.t("How files were saved"), p => p.publish_method, method => {

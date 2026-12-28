@@ -715,7 +715,7 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
       renderedProvider = provider;
       keys = r.data.dns_profiles.find(([id]) => id === provider)[2];
       const cf = provider === "cloudflare";
-      el("credentials").innerHTML = field("zone_id", cf ? "Cloudflare Zone ID" : I18N.t("DNS zone"), {
+      el("credentials").innerHTML = field("zone_id", I18N.t(cf ? "Cloudflare zone ID" : "DNS zone"), {
         value: provider === s.dns_provider ? s.zone_id : "",
         example: cf ? "" : provider === "duckdns" ? "home.duckdns.org" : "example.org",
       }) + keys.map((key, i) => field("key-" + i, key.endsWith("?") ? key.slice(0, -1) + " " + I18N.t("(optional)") : key,
@@ -749,7 +749,7 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
         const input = el("key-" + i);
         if (!auto || !dns || !window.isSecureContext) input.value = "";
         if (!window.isSecureContext) input.disabled = true;
-        input.placeholder = !window.isSecureContext ? "HTTPS / localhost" : needsCredentials() ? "" : I18N.t("Saved — leave blank to keep");
+        input.placeholder = !window.isSecureContext ? I18N.t("Requires HTTPS or localhost") : needsCredentials() ? "" : I18N.t("Saved — leave blank to keep");
         input.required = auto && dns && (needsCredentials() || replacing) && !key.endsWith("?");
       });
       el("clear_token").disabled = (auto && dns) || !token_set || !permission().canWriteConfig;
@@ -770,7 +770,7 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
       }
       if (!reload && next.mode === "automatic" && next.challenge === "dns-01" &&
           !window.isSecureContext && needsCredentials()) {
-        APP.showToast("DNS-01 · HTTPS / localhost", "warn");
+        APP.showToast(I18N.t("Open DashNZB over HTTPS or localhost to enter DNS credentials."), "warn");
         return;
       }
       const params = reload ? {} : { settings: JSON.stringify(next), token: credentials(), clear_token: el("clear_token").checked ? "1" : "0" };
@@ -783,7 +783,7 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
         if (!current() || !form.isConnected || response.stale) return;
         if (!response.ok) {
           report.className = "banner danger";
-          report.textContent = I18N.t("Test failed") + " · " + I18N.t(response.error || "Unknown failure");
+          report.textContent = I18N.t("Test failed: {reason}", { reason: response.error ? I18N.message(response.error) : I18N.t("Unknown failure") });
           return;
         }
         const { checked, owner } = response.data;

@@ -1169,7 +1169,7 @@
     const warningsHtml = warnings.length
       ? `<div class="stack" id="st-warnings-scroll" style="max-height:220px;overflow:auto;">${warnings
           .slice(0, 30)
-          .map((w) => `<div class="detail-box"><span class="pill warn">${esc(w.type)}</span> <span class="muted">${esc(I18N.formatTimestamp(w.time))}</span><div>${esc(w.text)}</div></div>`)
+          .map((w) => `<div class="detail-box">${w.type === "ERROR" ? `<span class="pill danger">${esc(I18N.t("Error"))}</span> ` : ""}<span class="muted">${esc(I18N.formatTimestamp(w.time))}</span><div>${esc(w.text)}</div></div>`)
           .join("")}</div>`
       : `<div class="muted">${esc(I18N.t("No active warnings."))}</div>`;
     const warningsHost = document.getElementById("st-warnings-host");

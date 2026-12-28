@@ -1673,7 +1673,7 @@
       ${headerHtml}
       ${
         previewNames.length
-          ? `<ul class="mono" style="margin:0;padding-inline-start:1.25rem;max-height:${listMaxHeight}px;overflow:auto;">${previewNames.map((n) => `<li>${esc(window.NZB_I18N.jobText(n))}</li>`).join("")}${names.length > previewNames.length ? `<li>...and ${names.length - previewNames.length} more</li>` : ""}</ul>`
+          ? `<ul class="mono" style="margin:0;padding-inline-start:1.25rem;max-height:${listMaxHeight}px;overflow:auto;">${previewNames.map((n) => `<li>${esc(window.NZB_I18N.jobText(n))}</li>`).join("")}${names.length > previewNames.length ? `<li>${esc(tr("And {count} more", { count: names.length - previewNames.length }))}</li>` : ""}</ul>`
           : ""
       }
       ${pathPreview.length ? `<div class="muted"><strong>${pathHeadingHtml}:</strong><br><span class="mono">${pathPreview.map(path => esc(window.NZB_I18N.jobText(path, "…"))).join("<br>")}</span></div>` : ""}
@@ -2968,7 +2968,7 @@
     if (ev.key === "r") {
       ev.preventDefault();
       refreshActiveView(true);
-      announce("Refreshed");
+      announce(tr("Refreshed"));
     } else if (ev.key === "/") {
       const searchEl = document.querySelector(`#panel-${state.route.tab} input[type="search"], #panel-${state.route.tab} input[data-role="search"]`);
       if (searchEl) {

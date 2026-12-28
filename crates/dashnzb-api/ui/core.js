@@ -1666,7 +1666,8 @@
     okMsg,
   }) {
     const previewNames = names.slice(0, 8);
-    const pathPreview = (paths || []).filter(Boolean).slice(0, 4);
+    // A job ID can be a literal directory name. Show exact deletion targets.
+    const pathPreview = (paths || []).filter(Boolean);
     const wrap = document.createElement("div");
     wrap.className = "stack";
     wrap.innerHTML = `
@@ -1676,7 +1677,7 @@
           ? `<ul class="mono" style="margin:0;padding-inline-start:1.25rem;max-height:${listMaxHeight}px;overflow:auto;">${previewNames.map((n) => `<li>${esc(window.NZB_I18N.jobText(n))}</li>`).join("")}${names.length > previewNames.length ? `<li>${esc(tr("And {count} more", { count: names.length - previewNames.length }))}</li>` : ""}</ul>`
           : ""
       }
-      ${pathPreview.length ? `<div class="muted"><strong>${pathHeadingHtml}:</strong><br><span class="mono">${pathPreview.map(path => esc(window.NZB_I18N.jobText(path, "…"))).join("<br>")}</span></div>` : ""}
+      ${pathPreview.length ? `<div class="muted"><strong>${pathHeadingHtml}:</strong><div class="delete-paths mono" dir="ltr">${pathPreview.map(path => `<div>${esc(path)}</div>`).join("")}</div></div>` : ""}
       ${optionsHtml ? `<div class="detail-box stack">${optionsHtml}</div>` : ""}
       <div id="${feedbackId}" class="field-error" role="alert"></div>
     `;

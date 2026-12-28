@@ -2232,6 +2232,16 @@ pre.log-box {
   box-shadow: var(--shadow);
 }
 
+.delete-paths {
+  max-height: min(12rem, 30vh);
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
+.delete-paths > div + div { margin-top: .4rem; }
+
 .modal-dialog.modal-wide {
   width: min(100%, 980px);
 }

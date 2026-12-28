@@ -3265,6 +3265,22 @@ test("job feedback omits internal identifiers while retaining release names in e
   }
 });
 
+test("deletion previews preserve every literal directory name and escape markup", () => {
+  const { window, document } = createWebUiHarness();
+  const app = window.NZB_APP;
+  const preview = vm.runInNewContext("(" + app.openDeleteConfirmModal.toString() + ")", {
+    window, document, esc: app.esc, tr: key => key,
+    openModal: ({ bodyEl }) => { html = bodyEl.innerHTML; },
+  });
+  let html;
+  const id = "DashNZB_nzo_" + "abcdef01".repeat(4);
+  const paths = Array.from({ length: 6 }, (_, i) => "/incomplete/" + id + "_" + i);
+  preview({ paths: [...paths, "/movies/<img>&"], names: [id] });
+  for (const path of paths) assert.ok(html.includes(path));
+  assert.ok(html.includes("/movies/&lt;img&gt;&amp;"));
+  assert.doesNotMatch(html, /<img>|<li>DashNZB_nzo_/);
+});
+
 test("queue removal limits file deletion to jobs that needed a choice at preview", async () => {
   const js = read("views-queue.js");
   let modal;

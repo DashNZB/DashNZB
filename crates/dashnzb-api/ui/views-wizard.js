@@ -957,7 +957,7 @@
           const res = await APP.apiRequest("test_server", readWizParams(), { method: "POST" });
           if (res.stale || revision !== testedRevision || !out.isConnected) return;
           const result = res.data?.result || { ok: false, category: "error", message: res.error };
-          out.innerHTML = `<div class="banner ${result.ok ? "ok" : "danger"}"><span>[${esc(result.category)}] ${esc(I18N.message(result.message))}</span></div>`;
+          out.innerHTML = `<div class="banner ${result.ok ? "ok" : "danger"}"><span>${esc(I18N.message(result.message))}</span></div>`;
         } finally {
           btn.disabled = false;
         }

@@ -323,6 +323,26 @@
     "API access denied for {ip} (HTTP {code})",
     "DashNZB {version} is available",
     "Scheduled automatic backup failed (retrying in {seconds}s): {error}",
+    "Optional provider '{server}' authentication service temporarily unavailable: {reason}",
+    "Optional provider '{server}' temporarily skipped: {reason}",
+    "Provider '{server}' rejected pipelining; suspended until reconfigured",
+    // Server connection tests and errors
+    "Connected to {host}:{port} (TLS) in {ms} ms",
+    "Connected to {host}:{port} (Plain) in {ms} ms",
+    "Connection to {host}:{port} timed out after {seconds}s",
+    "Corrupt article payload: {detail}",
+    "Authentication failed: {detail}",
+    "Connection/IP limit reached: {detail}",
+    "Authentication service temporarily unavailable: {detail}",
+    "Server quota or limit exceeded: {detail}",
+    "Service temporarily unavailable: {detail}",
+    "TLS/Certificate error: {error}",
+    "Proxy error: {error}",
+    "Connection refused or unreachable: {error}",
+    "NNTP protocol error: {error}",
+    "Failed connecting to {host}:{port}: {error}",
+    "DNS resolve failed for {host}:{port}: {error}",
+    "TLS handshake failed: {error}",
   ];
   const NESTED_MESSAGES = new Set(["reason", "error", "detail"]);
   let serverPatterns = null;

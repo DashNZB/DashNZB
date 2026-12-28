@@ -293,7 +293,7 @@
           btn.disabled = true;
           const r = await APP.apiRequest("test_server", { name: btn.dataset.srvTest }, { method: "POST" });
           const tr = (r.data && r.data.result) || { ok: false, category: "error", message: r.error };
-          APP.showToast(`${I18N.t("Test")} ${serverLabel(btn.dataset.srvTest)} [${tr.category}]: ${tr.message}`, tr.ok ? "ok" : "danger", !tr.ok);
+          APP.showToast(I18N.t("{server}: {message}", { server: serverLabel(btn.dataset.srvTest), message: I18N.message(tr.message) }), tr.ok ? "ok" : "danger", !tr.ok);
           btn.disabled = false;
         },
       },
@@ -316,7 +316,7 @@
           banner.innerHTML = `<div class="banner info"><span>${esc(I18N.t("Testing NNTP connection (configuration will NOT be modified)..."))}</span></div>`;
           const r = await APP.apiRequest("test_server", buildServerParams(), { method: "POST" });
           const tr = (r.data && r.data.result) || { ok: false, category: "error", message: r.error };
-          banner.innerHTML = `<div class="banner ${tr.ok ? "ok" : "danger"}" role="${tr.ok ? "status" : "alert"}"><span><strong>[${esc(tr.category)}]</strong> ${esc(I18N.message(tr.message))} (${esc(I18N.t("Configuration unchanged"))})</span></div>`;
+          banner.innerHTML = `<div class="banner ${tr.ok ? "ok" : "danger"}" role="${tr.ok ? "status" : "alert"}"><span>${esc(I18N.message(tr.message))} (${esc(I18N.t("Configuration unchanged"))})</span></div>`;
           btn.disabled = false;
         },
       },

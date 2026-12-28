@@ -3457,6 +3457,15 @@ const SERVER_MESSAGES = [
   "Saved download credentials are no longer available; please re-submit the URL",
   "Unwanted extension in NZB",
   "Queue recovery failed. Background workers are stopped until automatic retry succeeds.",
+  "Article not found (430)",
+  "Connection timeout",
+  "Connection closed or truncated multiline response",
+  "Server rejected pipelining",
+  "Server rejected pipelining. Switch to Automatic in the server settings and save.",
+  "SOCKS5 proxy authentication required or rejected offered methods",
+  "HTTP CONNECT proxy authentication required (407)",
+  "Missing server host",
+  "Cannot reuse stored server password when testing a different host, port, or weakened TLS verification; provide explicit credentials",
 ];
 
 // Messages the server assembles from separate literals, listed with each literal as written.
@@ -3478,6 +3487,8 @@ const ASSEMBLED_MESSAGES = {
   ],
   "Duplicate NZB paused: {name}": ['"Duplicate NZB {action}: {safe_job_name}"', '"paused"'],
   "Duplicate NZB rejected: {name}": ['"Duplicate NZB {action}: {safe_job_name}"', '"rejected"'],
+  "Connected to {host}:{port} (TLS) in {ms} ms": ['"Connected to {}:{} ({}) in {} ms"', '"TLS"'],
+  "Connected to {host}:{port} (Plain) in {ms} ms": ['"Connected to {}:{} ({}) in {} ms"', '"Plain"'],
 };
 
 function rustSources() {
@@ -3558,4 +3569,38 @@ test("failure and pause reasons translate in place with nested reasons and sent 
   assert.equal(banner({ pause_reason: "Queue API pause" }), paused(zh["Queue API pause"]));
   assert.equal(banner({ pause_reason: "", quota_paused: true }), paused(zh["Quota reached"]));
   assert.equal(banner({ pause_reason: "Some new reason" }), paused("Some new reason"));
+});
+
+test("server tests and connection errors read in the chosen language", () => {
+  const { window } = createWebUiHarness();
+  const zh = catalogs.zh;
+  const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, name) => values[name]);
+  window.NZB_PREFS.get = () => ({ lang: "zh" });
+  const message = (text) => window.NZB_I18N.message(text);
+  assert.equal(
+    message("Connected to news.invalid:563 (Plain) in 42 ms"),
+    fill(zh["Connected to {host}:{port} (Plain) in {ms} ms"], { host: "news.invalid", port: "563", ms: "42" }),
+  );
+  assert.equal(message("Authentication failed: 481 Bad login"), fill(zh["Authentication failed: {detail}"], { detail: "481 Bad login" }));
+  assert.equal(
+    message("Connection refused or unreachable: Failed connecting to news.invalid:563: Connection refused (os error 61)"),
+    fill(zh["Connection refused or unreachable: {error}"], {
+      error: fill(zh["Failed connecting to {host}:{port}: {error}"], {
+        host: "news.invalid",
+        port: "563",
+        error: "Connection refused (os error 61)",
+      }),
+    }),
+  );
+  assert.equal(
+    message("Provider 'news.invalid': Server rejected pipelining. Switch to Automatic in the server settings and save. (manual resume required)"),
+    fill(zh["Provider '{server}': {reason} (manual resume required)"], {
+      server: "news.invalid",
+      reason: zh["Server rejected pipelining. Switch to Automatic in the server settings and save."],
+    }),
+  );
+  // The result category is an internal code; the message already says what happened.
+  for (const file of ["views-config-providers.js", "views-wizard.js"]) {
+    assert.doesNotMatch(read(file), /\b(?:tr|result)\.category\b/, file);
+  }
 });

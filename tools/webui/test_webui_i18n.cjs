@@ -19,6 +19,41 @@ for (const [lang] of i18n.languages) {
   if (lang !== "en") catalogs[lang] = JSON.parse(read(`locales/${lang}.json`));
 }
 
+// The top level of a call's first argument, with nested calls, arrays and objects left out.
+function firstArgument(source, open) {
+  let depth = 0, quote = null, flat = "";
+  for (let i = open + 1; i < source.length; i++) {
+    const c = source[i];
+    if (quote) {
+      if (depth === 0) flat += c === "\\" ? c + source[i + 1] : c;
+      if (c === "\\") i++;
+      else if (c === quote) quote = null;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") quote = c;
+    else if ("([{".includes(c)) { depth++; continue; }
+    else if (")]}".includes(c)) { if (depth-- === 0) break; continue; }
+    else if (c === "," && depth === 0) break;
+    if (depth === 0) flat += c;
+  }
+  return flat;
+}
+
+// Every literal a translation call can receive as its key, including each branch of a
+// conditional or fallback. Empty, compared and concatenated literals are not keys.
+function translationKeys(source) {
+  const keys = [];
+  for (const call of source.matchAll(/(?:\btr|I18N\.t|this\.t)\(/g)) {
+    const arg = firstArgument(source, call.index + call[0].length - 1);
+    for (const lit of arg.matchAll(/"(?:\\.|[^"\\])*"/g)) {
+      const before = arg.slice(0, lit.index), after = arg.slice(lit.index + lit[0].length);
+      if (/(?:[=!]=|\+)\s*$/.test(before) || /^\s*(?:[=!]=|\+)/.test(after)) continue;
+      if (lit[0] !== '""') keys.push(JSON.parse(lit[0]));
+    }
+  }
+  return keys;
+}
+
 test("every static UI label has a translation in each selectable language", () => {
   const labels = new Set();
   for (const [, key] of html.matchAll(/data-i18n(?:-[a-z-]+)?="([^"]+)"/g)) {
@@ -39,9 +74,7 @@ test("every static UI label has a translation in each selectable language", () =
     "views-status.js",
     "i18n.js",
   ]) {
-    for (const [, key] of read(file).matchAll(/(?:\btr|I18N\.t|this\.t)\(("(?:\\.|[^"\\])*")/g)) {
-      labels.add(i18n.t(JSON.parse(key)));
-    }
+    for (const key of translationKeys(read(file))) labels.add(i18n.t(key));
   }
   for (const [lang, catalog] of Object.entries(catalogs)) {
     const missing = [...labels].filter((key) => !Object.hasOwn(catalog, key));

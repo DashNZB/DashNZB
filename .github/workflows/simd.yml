@@ -31,7 +31,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: env.SIMD_PROFILE == 'ci'
         with:
-          key: simd-${{ matrix.target }}
+          shared-key: simd-${{ matrix.target }}
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/master' && github.event_name == 'push' }}
       - name: Native and capped SIMD tests on the same CPU
@@ -42,6 +42,27 @@ jobs:
       - name: Native SIMD tests
         if: matrix.target == 'aarch64-unknown-linux-gnu'
         run: python3 tools/ci/simd_tiers.py --native-only --toolchain "stable-${{ matrix.target }}"
+
+  recovery-probe:
+    name: Optimized process recovery probe
+    needs: changes
+    if: needs.changes.outputs.simd != 'true' && needs.changes.outputs.recovery_probe == 'true'
+    concurrency:
+      group: ${{ needs.changes.outputs.group }}-recovery-probe
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable-x86_64-unknown-linux-gnu --profile minimal && rustup default stable-x86_64-unknown-linux-gnu
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: env.SIMD_PROFILE == 'ci'
+        with:
+          shared-key: simd-x86_64-unknown-linux-gnu
+          cache-bin: false
+          save-if: false
+      - name: Run process recovery probe
+        run: python3 tools/ci/simd_tiers.py --probes-only --toolchain stable-x86_64-unknown-linux-gnu
 
   codecs-cross-os:
     needs: changes

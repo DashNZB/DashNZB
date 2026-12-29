@@ -54,9 +54,6 @@ pub use admin::{
     RestoreConfigReport,
 };
 use checkpoint::CleanFileResumeState;
-use futures::stream::{FuturesUnordered, StreamExt};
-use jiff::tz::Offset;
-use jiff::Timestamp;
 use dashnzb_core::archive::{resolve_password_candidates, DirectUnpacker, ExtractReport};
 use dashnzb_core::category::{resolve_category, CategoryInputs};
 use dashnzb_core::config::normalize_loaded_indexers;
@@ -105,6 +102,9 @@ use dashnzb_nntp::pool::{
 };
 use dashnzb_nntp::protocol::NntpError;
 use dashnzb_nntp::proxy::is_no_proxy;
+use futures::stream::{FuturesUnordered, StreamExt};
+use jiff::tz::Offset;
+use jiff::Timestamp;
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};

@@ -1,5 +1,4 @@
 use crate::common::{assert_job_completed_file_sha, EngineTestHarness};
-use jiff::Timestamp;
 use dashnzb_core::config::{
     Config, EncryptedArchivePolicy, NotificationChannel, NotificationChannelKind, NotifyEvent,
     PostProcessLevel, RssFeedConfig, ScheduleAction, ScheduleItem, SmtpTlsMode, TlsVerifyLevel,
@@ -16,6 +15,7 @@ use dashnzb_testkit::fixtures::{
 use dashnzb_testkit::mock_http::{MockHttpReply, MockHttpServer, MockHttpState};
 use dashnzb_testkit::mock_nntp::{generate_test_tls_certs, MockNntpServer, MockNntpState};
 use dashnzb_testkit::mock_smtp::{MockSmtpServer, MockSmtpState};
+use jiff::Timestamp;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tempfile::TempDir;

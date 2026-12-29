@@ -6,7 +6,6 @@ mod common;
 mod wave_and_failover;
 
 use common::EngineTestHarness;
-use jiff::Timestamp;
 use dashnzb_core::config::PostProcessLevel;
 use dashnzb_core::nzb::{parse_nzb, NzbMeta};
 use dashnzb_core::par2::create_par2_set;
@@ -16,6 +15,7 @@ use dashnzb_testkit::fixtures::{
     read_published_file_or_single_bin, sha256_hex,
 };
 use dashnzb_testkit::mock_nntp::MockNntpState;
+use jiff::Timestamp;
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;

@@ -1,7 +1,6 @@
 //! Pass a case name to measure only that case. All rates count uncompressed bytes.
 //! Set `DASHNZB_SIMD` (e.g. `scalar`, `sse2`, `avx2`, `avx512,nogfni`) to compare kernel tiers;
 //! the first line printed is the effective capability set.
-use md5::{Digest, Md5};
 use dashnzb_core::{
     par2::{
         create_par2_set, load_par2_files, repair_par2_set_with_limits, verify_par2_range_fast,
@@ -15,6 +14,7 @@ use dashnzb_core::{
     rar_recovery::{bench_gf_mul_acc, create_rar4_rev_volumes, create_rar5_rev_volumes},
     yenc::{decode_yenc, encode_yenc},
 };
+use md5::{Digest, Md5};
 use std::{
     fs,
     hint::black_box,

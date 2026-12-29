@@ -28,10 +28,6 @@ use super::publish::persist_postproc_checkpoint;
 use super::PostProcResult;
 use crate::fault::FaultInjector;
 use crate::scripts::PostProcScriptContext;
-use extract::{
-    apply_outer_extract_outcome, extract_archive_with_rar_retry, record_direct_unpack_reuse_report,
-    ExtractRetryScope, OuterUnpackFoldCtx,
-};
 use dashnzb_core::archive::{
     register_unpack_par2_cache, resolve_password_candidates, ExtractOptions, ExtractReport,
     ScopedUnpackPar2CacheGuard,
@@ -41,6 +37,10 @@ use dashnzb_core::error::{NzbError, Result};
 use dashnzb_core::par2::{NestedPar2Cache, Par2RepairReport, Par2VerifyReport};
 use dashnzb_core::sorting::collect_files_recursive;
 use dashnzb_core::state::{JobRecord, JobStatus, StageLogEntry, StateStore};
+use extract::{
+    apply_outer_extract_outcome, extract_archive_with_rar_retry, record_direct_unpack_reuse_report,
+    ExtractRetryScope, OuterUnpackFoldCtx,
+};
 use outer::{
     prescan_archives_into_nested_par2_cache, unpack_outer_archives_sequential,
     unpack_outer_archives_with_partial_reuse, verify_and_repair_nested_par2_stage,

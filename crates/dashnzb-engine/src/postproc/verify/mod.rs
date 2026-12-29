@@ -16,7 +16,6 @@ use super::snapshot::JobFileSnapshot;
 use super::types::{duration_us, Par2VolumeFetcher, PostProcResult};
 use crate::fault::FaultInjector;
 use crate::scripts::PostProcScriptContext;
-use fallback::{run_sfv_fallback, run_uncovered_rar_recovery};
 use dashnzb_core::config::{Config, PostProcessLevel};
 use dashnzb_core::error::{NzbError, Result};
 use dashnzb_core::par2::{
@@ -28,6 +27,7 @@ use dashnzb_core::par2::{
     StreamingPar2Verifier,
 };
 use dashnzb_core::state::{JobRecord, JobStatus, StageLogEntry, StateStore};
+use fallback::{run_sfv_fallback, run_uncovered_rar_recovery};
 use par2_fetch::{
     collect_obfuscated_par2_allowances, discover_and_bootstrap_par2_sets,
     fetch_par2_recovery_volumes, Par2BootstrapOutcome,

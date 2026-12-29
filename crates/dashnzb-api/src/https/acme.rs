@@ -1,9 +1,9 @@
 use super::*;
+use dashnzb_core::config::Challenge;
 use instant_acme::{
     Account, AuthorizationStatus, ChallengeType, Identifier, LetsEncrypt, NewAccount, NewOrder,
     OrderStatus, RetryPolicy,
 };
-use dashnzb_core::config::Challenge;
 
 // Only these fixed messages may cross the API, log and notification boundaries.
 #[derive(Debug)]

@@ -1,11 +1,11 @@
 use bzip2::write::BzEncoder;
 use bzip2::Compression as BzCompression;
-use flate2::write::GzEncoder;
-use flate2::Compression as GzCompression;
 use dashnzb_core::config::ServerConfig;
 use dashnzb_core::nzb::{parse_nzb, NzbDocument, NzbFile, NzbMeta, NzbSegment};
 use dashnzb_core::rar::{aes_cbc_encrypt, rar4_derive_aes128_key_iv_ex};
 use dashnzb_core::yenc::encode_yenc;
+use flate2::write::GzEncoder;
+use flate2::Compression as GzCompression;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::io::Write;

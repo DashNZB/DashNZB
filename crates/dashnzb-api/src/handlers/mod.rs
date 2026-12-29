@@ -38,6 +38,6 @@ use formatting::{
 };
 
 #[cfg(test)]
-use dispatch::{AuthLogDecision, AuthLogThrottle};
-#[cfg(test)]
 use dashnzb_core::config::redact_urls_in_text;
+#[cfg(test)]
+use dispatch::{AuthLogDecision, AuthLogThrottle};

@@ -516,10 +516,14 @@ impl SlowMultipartConn {
     pub(crate) async fn read_raw_response(mut self, timeout: Duration) -> String {
         use tokio::io::AsyncReadExt;
         let mut raw = Vec::new();
-        tokio::time::timeout(timeout, self.stream.read_to_end(&mut raw))
+        match tokio::time::timeout(timeout, self.stream.read_to_end(&mut raw))
             .await
             .expect("raw HTTP response timed out")
-            .unwrap();
+        {
+            Ok(_) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::ConnectionReset && !raw.is_empty() => {}
+            Err(err) => panic!("reading raw HTTP response failed: {err}"),
+        }
         String::from_utf8_lossy(&raw).into_owned()
     }
 
@@ -546,10 +550,14 @@ impl SlowMultipartConn {
             }
         });
         let mut raw = Vec::new();
-        tokio::time::timeout(timeout, reader.read_to_end(&mut raw))
+        match tokio::time::timeout(timeout, reader.read_to_end(&mut raw))
             .await
             .expect("slow-drip response timed out")
-            .unwrap();
+        {
+            Ok(_) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::ConnectionReset && !raw.is_empty() => {}
+            Err(err) => panic!("reading slow-drip HTTP response failed: {err}"),
+        }
         dripper.abort();
         parse_raw_http_json(&String::from_utf8_lossy(&raw))
     }

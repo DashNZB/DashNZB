@@ -12,6 +12,16 @@ on:
         value: ${{ jobs.changes.outputs.group }}
       full:
         value: ${{ jobs.changes.outputs.full }}
+      rust:
+        value: ${{ jobs.changes.outputs.rust }}
+      simd:
+        value: ${{ jobs.changes.outputs.simd }}
+      simd_cross_os:
+        value: ${{ jobs.changes.outputs.simd_cross_os }}
+      anneal:
+        value: ${{ jobs.changes.outputs.anneal }}
+      webui:
+        value: ${{ jobs.changes.outputs.webui }}
 
 permissions:
   contents: read
@@ -21,8 +31,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      full: ${{ steps.scope.outputs.full }}
       group: ${{ github.workflow }}-${{ github.event_name }}-${{ !inputs.force_full && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch')) && github.ref || github.run_id }}
+      full: ${{ steps.scope.outputs.full }}
+      rust: ${{ steps.scope.outputs.rust }}
+      simd: ${{ steps.scope.outputs.simd }}
+      simd_cross_os: ${{ steps.scope.outputs.simd_cross_os }}
+      anneal: ${{ steps.scope.outputs.anneal }}
+      webui: ${{ steps.scope.outputs.webui }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,17 +46,7 @@ jobs:
         id: scope
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
           FORCE_FULL: ${{ inputs.force_full || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' }}
-        run: |
-          full=true
-          if [[ "$FORCE_FULL" == false && "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE" != 0000000000000000000000000000000000000000 ]]; then
-            # Multi-commit pushes may start before our shallow checkout.
-            if git cat-file -e "$BASE^{commit}" 2>/dev/null || git fetch --depth=1 --no-tags --filter=blob:none origin "$BASE"; then
-              if git diff --quiet --no-renames "$BASE" HEAD -- . \
-                  ':(exclude)README.md' ':(exclude)REFERENCE.md' ':(exclude)CONTRIBUTING.md' \
-                  ':(exclude)SECURITY.md' ':(exclude)CHANGELOG.md'; then
-                full=false
-              fi
-            fi
-          fi
-          echo "full=$full" >> "$GITHUB_OUTPUT"
+        run: python3 -B tools/ci/select_checks.py

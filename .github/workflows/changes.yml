@@ -1,0 +1,47 @@
+name: Select CI checks
+
+on:
+  workflow_call:
+    inputs:
+      force_full:
+        type: boolean
+        default: false
+    outputs:
+      # Manual runs and release verification must never supersede branch checks.
+      group:
+        value: ${{ jobs.changes.outputs.group }}
+      full:
+        value: ${{ jobs.changes.outputs.full }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+      group: ${{ github.workflow }}-${{ github.event_name }}-${{ !inputs.force_full && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch')) && github.ref || github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Check the entire change, including both sides of renames
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          FORCE_FULL: ${{ inputs.force_full || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' }}
+        run: |
+          full=true
+          if [[ "$FORCE_FULL" == false && "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE" != 0000000000000000000000000000000000000000 ]]; then
+            # Multi-commit pushes may start before our shallow checkout.
+            if git cat-file -e "$BASE^{commit}" 2>/dev/null || git fetch --depth=1 --no-tags --filter=blob:none origin "$BASE"; then
+              if git diff --quiet --no-renames "$BASE" HEAD -- . \
+                  ':(exclude)README.md' ':(exclude)REFERENCE.md' ':(exclude)CONTRIBUTING.md' \
+                  ':(exclude)SECURITY.md' ':(exclude)CHANGELOG.md'; then
+                full=false
+              fi
+            fi
+          fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"

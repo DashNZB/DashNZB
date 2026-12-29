@@ -5,21 +5,41 @@ on:
     branches: ["**"]
     tags-ignore: ['v*']
   workflow_call:
+    inputs:
+      force_full:
+        type: boolean
+        default: true
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  changes:
+    uses: ./.github/workflows/changes.yml
+    with:
+      force_full: ${{ inputs.force_full || false }}
+
+  documentation:
+    name: Check documentation and CI helpers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s tools/ci
+
   anneal:
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
+    concurrency:
+      group: ${{ needs.changes.outputs.group }}-anneal
+      cancel-in-progress: true
     name: Anneal tail hedge verification
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -54,6 +74,11 @@ jobs:
           if-no-files-found: error
 
   rust:
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
+    concurrency:
+      group: ${{ needs.changes.outputs.group }}-rust
+      cancel-in-progress: true
     name: Rust fmt, clippy, unit and integration tests
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -86,6 +111,11 @@ jobs:
         run: cargo test --locked --workspace --tests
 
   linux-musl:
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
+    concurrency:
+      group: ${{ needs.changes.outputs.group }}-linux-musl-${{ matrix.target }}
+      cancel-in-progress: true
     name: Linux musl check (${{ matrix.target }})
     strategy:
       fail-fast: false
@@ -141,6 +171,11 @@ jobs:
             '
 
   webui:
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
+    concurrency:
+      group: ${{ needs.changes.outputs.group }}-webui
+      cancel-in-progress: true
     name: WebUI tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10

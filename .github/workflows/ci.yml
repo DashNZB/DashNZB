@@ -57,6 +57,12 @@ jobs:
     name: Rust fmt, clippy, unit and integration tests
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # Clippy and the test binaries share the runner's limited disk.
+    # Keep debug assertions, but omit debug symbols and incremental state.
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
       - name: Ensure Rust toolchain components
@@ -71,9 +77,7 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: ci-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml') }}
-          restore-keys: |
-            ci-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-
+          key: ci-lean-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml') }}
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Run Clippy

@@ -18,10 +18,18 @@ on:
         value: ${{ jobs.changes.outputs.simd }}
       simd_cross_os:
         value: ${{ jobs.changes.outputs.simd_cross_os }}
+      recovery_probe:
+        value: ${{ jobs.changes.outputs.recovery_probe }}
       anneal:
         value: ${{ jobs.changes.outputs.anneal }}
       webui:
         value: ${{ jobs.changes.outputs.webui }}
+      webui_embed:
+        value: ${{ jobs.changes.outputs.webui_embed }}
+      workflows:
+        value: ${{ jobs.changes.outputs.workflows }}
+      docker:
+        value: ${{ jobs.changes.outputs.docker }}
 
 permissions:
   contents: read
@@ -36,8 +44,12 @@ jobs:
       rust: ${{ steps.scope.outputs.rust }}
       simd: ${{ steps.scope.outputs.simd }}
       simd_cross_os: ${{ steps.scope.outputs.simd_cross_os }}
+      recovery_probe: ${{ steps.scope.outputs.recovery_probe }}
       anneal: ${{ steps.scope.outputs.anneal }}
       webui: ${{ steps.scope.outputs.webui }}
+      webui_embed: ${{ steps.scope.outputs.webui_embed }}
+      workflows: ${{ steps.scope.outputs.workflows }}
+      docker: ${{ steps.scope.outputs.docker }}
     steps:
       - uses: actions/checkout@v4
         with:

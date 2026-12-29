@@ -7,7 +7,18 @@ import re
 import subprocess
 from collections.abc import Iterable, Mapping
 
-FLAGS = ("full", "rust", "simd", "simd_cross_os", "anneal", "webui")
+FLAGS = (
+    "full",
+    "rust",
+    "simd",
+    "simd_cross_os",
+    "recovery_probe",
+    "anneal",
+    "webui",
+    "webui_embed",
+    "workflows",
+    "docker",
+)
 
 RELEASE_DOCS = frozenset(
     {
@@ -38,6 +49,8 @@ META_SELF = (
     "tools/ci/select_checks.py",
 )
 
+WEBUI_ASSET_PATTERNS = ("crates/dashnzb-api/ui/**",)
+
 RUST_PATTERNS = (
     "crates/**",
     *CARGO_SHARED,
@@ -60,16 +73,26 @@ SIMD_CROSS_OS_PATTERNS = (
     "crates/dashnzb-core/src/archive*",
     "crates/dashnzb-core/src/storage*",
     "crates/dashnzb-core/src/checksum*",
+    "crates/dashnzb-core/src/config/secret_store*",
     "crates/dashnzb-core/build.rs",
     "crates/dashnzb-core/Cargo.toml",
     "crates/dashnzb-nntp/**",
     "crates/dashnzb-engine/Cargo.toml",
     "crates/dashnzb-engine/src/postproc/**",
     "crates/dashnzb-engine/src/engine/download/**",
+    "crates/dashnzb-engine/src/engine/hard_links*",
+    "crates/dashnzb-engine/src/notify/**",
+    "crates/dashnzb-engine/src/watch*",
     *CARGO_SHARED,
     ".github/workflows/simd.yml",
     "tools/ci/simd_tiers.py",
     *META_SELF,
+)
+
+RECOVERY_PROBE_PATTERNS = (
+    "crates/dashnzb-api/src/**",
+    "crates/dashnzb-api/Cargo.toml",
+    "crates/dashnzb-api/build.rs",
 )
 
 ANNEAL_PATTERNS = (
@@ -80,11 +103,57 @@ ANNEAL_PATTERNS = (
 )
 
 WEBUI_PATTERNS = (
-    "crates/dashnzb-api/ui/**",
+    *WEBUI_ASSET_PATTERNS,
     "crates/dashnzb-api/src/ui.rs",
     "tools/webui/**",
     ".github/workflows/ci.yml",
     *META_SELF,
+)
+
+WEBUI_EMBED_PATTERNS = (
+    *WEBUI_ASSET_PATTERNS,
+    ".github/workflows/ci.yml",
+    *META_SELF,
+)
+
+WORKFLOWS_PATTERNS = (
+    ".github/workflows/**",
+    *META_SELF,
+)
+
+DOCKER_PATTERNS = (
+    "Dockerfile",
+    ".dockerignore",
+    "docker/**",
+    *META_SELF,
+)
+
+KNOWN_OTHER_PATTERNS = (
+    "LICENSE",
+    ".gitignore",
+    "docs/**",
+    "tools/WEBUI_ACTIONS.md",
+    "tools/ci/**",
+    "tools/bench/**",
+    "tools/compatibility/**",
+    "tools/archive/**",
+)
+
+ALL_KNOWN_PATTERNS = tuple(
+    dict.fromkeys(
+        (
+            *RUST_PATTERNS,
+            *SIMD_PATTERNS,
+            *SIMD_CROSS_OS_PATTERNS,
+            *RECOVERY_PROBE_PATTERNS,
+            *ANNEAL_PATTERNS,
+            *WEBUI_PATTERNS,
+            *WEBUI_EMBED_PATTERNS,
+            *WORKFLOWS_PATTERNS,
+            *DOCKER_PATTERNS,
+            *KNOWN_OTHER_PATTERNS,
+        )
+    )
 )
 
 SHA_RE = re.compile(r"[0-9a-f]{40}")
@@ -107,13 +176,23 @@ def matches_pattern(path: str, pattern: str) -> bool:
     return path == pattern
 
 
+def matches_path(path: str, patterns: Iterable[str]) -> bool:
+    return any(matches_pattern(path, pattern) for pattern in patterns)
+
+
 def matches_any(paths: Iterable[str], patterns: Iterable[str]) -> bool:
     pattern_tuple = tuple(patterns)
-    return any(
-        matches_pattern(path, pattern)
-        for path in paths
-        for pattern in pattern_tuple
+    return any(matches_path(path, pattern_tuple) for path in paths)
+
+
+def matches_rust_path(path: str) -> bool:
+    return matches_path(path, RUST_PATTERNS) and not matches_path(
+        path, WEBUI_ASSET_PATTERNS
     )
+
+
+def is_known_path(path: str) -> bool:
+    return path in RELEASE_DOCS or matches_path(path, ALL_KNOWN_PATTERNS)
 
 
 def select_checks(
@@ -126,16 +205,24 @@ def select_checks(
         return all_checks()
 
     changed = tuple(paths)
+    if any(not is_known_path(path) for path in changed):
+        return all_checks()
+
     cross_os_match = matches_any(changed, SIMD_CROSS_OS_PATTERNS)
     simd = matches_any(changed, SIMD_PATTERNS) or cross_os_match
     simd_cross_os = simd if event_name == "pull_request" else cross_os_match
+    recovery_probe = simd or matches_any(changed, RECOVERY_PROBE_PATTERNS)
     return {
         "full": any(path not in RELEASE_DOCS for path in changed),
-        "rust": matches_any(changed, RUST_PATTERNS),
+        "rust": any(matches_rust_path(path) for path in changed),
         "simd": simd,
         "simd_cross_os": simd_cross_os,
+        "recovery_probe": recovery_probe,
         "anneal": matches_any(changed, ANNEAL_PATTERNS),
         "webui": matches_any(changed, WEBUI_PATTERNS),
+        "webui_embed": matches_any(changed, WEBUI_EMBED_PATTERNS),
+        "workflows": matches_any(changed, WORKFLOWS_PATTERNS),
+        "docker": matches_any(changed, DOCKER_PATTERNS),
     }
 
 

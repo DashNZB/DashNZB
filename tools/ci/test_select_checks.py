@@ -1,12 +1,17 @@
 """Offline tests for path-based CI check selection."""
 
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
+
+CI_DIR = Path(__file__).resolve().parent
+if str(CI_DIR) not in sys.path:
+    sys.path.insert(0, str(CI_DIR))
 
 import select_checks as sc
 
@@ -37,14 +42,17 @@ class PathSelectionTests(unittest.TestCase):
                     expected(),
                 )
 
-    def test_nested_doc_names_and_misc_files(self):
+    def test_nested_doc_names_and_known_other_files(self):
         for path in (
+            "LICENSE",
+            ".gitignore",
             "docs/README.md",
             "docs/BENCHMARKS.md",
-            "Dockerfile",
-            ".gitignore",
             "tools/ci/test_docs.py",
             "tools/ci/release_ci.py",
+            "tools/bench/run.py",
+            "tools/compatibility/check.py",
+            "tools/archive/legacy.py",
         ):
             for event in ("push", "pull_request"):
                 with self.subTest(path=path, event=event):
@@ -54,21 +62,21 @@ class PathSelectionTests(unittest.TestCase):
 
         self.assertEqual(
             sc.select_checks(["crates/dashnzb-core/README.md"], event_name="push"),
-            expected("full", "rust", "simd"),
+            expected("full", "rust", "simd", "recovery_probe"),
         )
         self.assertEqual(
             sc.select_checks(
                 ["crates/dashnzb-core/README.md"], event_name="pull_request"
             ),
-            expected("full", "rust", "simd", "simd_cross_os"),
+            expected("full", "rust", "simd", "simd_cross_os", "recovery_probe"),
         )
 
     def test_rust_only_crates_do_not_trigger_simd(self):
         for path in (
             "crates/dashnzb-cli/src/main.rs",
             "crates/dashnzb-host/src/lib.rs",
-            "crates/dashnzb-api/src/auth.rs",
             "crates/dashnzb-ffi/Cargo.toml",
+            "crates/dashnzb-api/README.md",
         ):
             for event in ("push", "pull_request"):
                 with self.subTest(path=path, event=event):
@@ -76,6 +84,22 @@ class PathSelectionTests(unittest.TestCase):
                         sc.select_checks([path], event_name=event),
                         expected("full", "rust"),
                     )
+
+    def test_api_paths_trigger_recovery_probe_without_simd(self):
+        for path in (
+            "crates/dashnzb-api/src/auth.rs",
+            "crates/dashnzb-api/src/handlers/queue.rs",
+            "crates/dashnzb-api/Cargo.toml",
+            "crates/dashnzb-api/build.rs",
+        ):
+            for event in ("push", "pull_request"):
+                with self.subTest(path=path, event=event):
+                    got = sc.select_checks([path], event_name=event)
+                    self.assertEqual(
+                        got, expected("full", "rust", "recovery_probe")
+                    )
+                    self.assertFalse(got["simd"])
+                    self.assertFalse(got["simd_cross_os"])
 
     def test_core_crates_non_sensitive_push_vs_pull_request(self):
         for path in (
@@ -89,11 +113,13 @@ class PathSelectionTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(
                     sc.select_checks([path], event_name="push"),
-                    expected("full", "rust", "simd"),
+                    expected("full", "rust", "simd", "recovery_probe"),
                 )
                 self.assertEqual(
                     sc.select_checks([path], event_name="pull_request"),
-                    expected("full", "rust", "simd", "simd_cross_os"),
+                    expected(
+                        "full", "rust", "simd", "simd_cross_os", "recovery_probe"
+                    ),
                 )
 
     def test_simd_cross_os_sensitive_paths_on_push(self):
@@ -106,12 +132,19 @@ class PathSelectionTests(unittest.TestCase):
             "crates/dashnzb-core/src/archive/rar/codec.rs",
             "crates/dashnzb-core/src/storage/mod.rs",
             "crates/dashnzb-core/src/checksum.rs",
+            "crates/dashnzb-core/src/config/secret_store.rs",
+            "crates/dashnzb-core/src/config/secret_store/windows.rs",
             "crates/dashnzb-core/build.rs",
             "crates/dashnzb-core/Cargo.toml",
             "crates/dashnzb-nntp/src/lib.rs",
             "crates/dashnzb-engine/Cargo.toml",
             "crates/dashnzb-engine/src/postproc/mod.rs",
             "crates/dashnzb-engine/src/engine/download/mod.rs",
+            "crates/dashnzb-engine/src/engine/hard_links.rs",
+            "crates/dashnzb-engine/src/engine/hard_links/windows.rs",
+            "crates/dashnzb-engine/src/notify/mod.rs",
+            "crates/dashnzb-engine/src/watch.rs",
+            "crates/dashnzb-engine/src/watch_tests.rs",
             "Cargo.toml",
             "Cargo.lock",
             ".cargo/config.toml",
@@ -120,28 +153,50 @@ class PathSelectionTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(
                     sc.select_checks([path], event_name="push"),
-                    expected("full", "rust", "simd", "simd_cross_os"),
+                    expected(
+                        "full", "rust", "simd", "simd_cross_os", "recovery_probe"
+                    ),
                 )
 
-        for path in (".github/workflows/simd.yml", "tools/ci/simd_tiers.py"):
-            with self.subTest(path=path):
-                self.assertEqual(
-                    sc.select_checks([path], event_name="push"),
-                    expected("full", "simd", "simd_cross_os"),
-                )
+        self.assertEqual(
+            sc.select_checks([".github/workflows/simd.yml"], event_name="push"),
+            expected(
+                "full", "simd", "simd_cross_os", "recovery_probe", "workflows"
+            ),
+        )
+        self.assertEqual(
+            sc.select_checks(["tools/ci/simd_tiers.py"], event_name="push"),
+            expected("full", "simd", "simd_cross_os", "recovery_probe"),
+        )
 
     def test_pull_request_keeps_simd_cross_os_false_when_simd_is_false(self):
         cases = (
             (["README.md"], expected()),
             (["tools/webui/test_webui_i18n.cjs"], expected("full", "webui")),
-            (["crates/dashnzb-api/ui/app.js"], expected("full", "rust", "webui")),
-            (["crates/dashnzb-api/src/ui.rs"], expected("full", "rust", "webui")),
+            (
+                ["crates/dashnzb-api/ui/app.js"],
+                expected("full", "webui", "webui_embed"),
+            ),
+            (
+                ["crates/dashnzb-api/src/ui.rs"],
+                expected("full", "rust", "recovery_probe", "webui"),
+            ),
+            (
+                ["crates/dashnzb-api/src/auth.rs"],
+                expected("full", "rust", "recovery_probe"),
+            ),
             (["crates/dashnzb-cli/src/main.rs"], expected("full", "rust")),
             (["tools/anneal/verify.sh"], expected("full", "anneal")),
-            ([".github/workflows/network-bench.yml"], expected("full")),
+            (
+                [".github/workflows/network-bench.yml"],
+                expected("full", "workflows"),
+            ),
+            (["Dockerfile"], expected("full", "docker")),
             (
                 [".github/workflows/ci.yml"],
-                expected("full", "rust", "anneal", "webui"),
+                expected(
+                    "full", "rust", "anneal", "webui", "webui_embed", "workflows"
+                ),
             ),
         )
         for paths, want in cases:
@@ -157,14 +212,21 @@ class PathSelectionTests(unittest.TestCase):
                 ["crates/dashnzb-engine/src/engine/download/tail_hedges/selection.rs"],
                 event_name="push",
             ),
-            expected("full", "rust", "simd", "simd_cross_os", "anneal"),
+            expected(
+                "full",
+                "rust",
+                "simd",
+                "simd_cross_os",
+                "recovery_probe",
+                "anneal",
+            ),
         )
         self.assertEqual(
             sc.select_checks(
                 ["crates/dashnzb-engine/src/engine/download/tail_hedges.rs"],
                 event_name="push",
             ),
-            expected("full", "rust", "simd", "simd_cross_os"),
+            expected("full", "rust", "simd", "simd_cross_os", "recovery_probe"),
         )
         self.assertEqual(
             sc.select_checks(["tools/anneal/verify.sh"], event_name="push"),
@@ -172,38 +234,71 @@ class PathSelectionTests(unittest.TestCase):
         )
 
     def test_webui_selection_and_boundaries(self):
-        self.assertEqual(
-            sc.select_checks(["crates/dashnzb-api/ui/index.html"], event_name="push"),
-            expected("full", "rust", "webui"),
-        )
+        for path in (
+            "crates/dashnzb-api/ui/index.html",
+            "crates/dashnzb-api/ui/core.js",
+            "crates/dashnzb-api/ui/nested/styles.css",
+        ):
+            for event in ("push", "pull_request"):
+                with self.subTest(path=path, event=event):
+                    got = sc.select_checks([path], event_name=event)
+                    self.assertEqual(
+                        got, expected("full", "webui", "webui_embed")
+                    )
+                    self.assertFalse(got["rust"])
+                    self.assertFalse(got["recovery_probe"])
+
         self.assertEqual(
             sc.select_checks(["crates/dashnzb-api/src/ui.rs"], event_name="push"),
-            expected("full", "rust", "webui"),
+            expected("full", "rust", "recovery_probe", "webui"),
         )
         self.assertEqual(
             sc.select_checks(
                 ["crates/dashnzb-api/src/ui_helpers.rs"], event_name="push"
             ),
-            expected("full", "rust"),
+            expected("full", "rust", "recovery_probe"),
         )
-        self.assertEqual(
-            sc.select_checks(
-                ["tools/webui/test_webui_responsive.cjs"], event_name="push"
-            ),
-            expected("full", "webui"),
-        )
+        for path in (
+            "tools/webui/test_webui_i18n.cjs",
+            "tools/webui/test_webui_responsive.cjs",
+        ):
+            with self.subTest(path=path):
+                got = sc.select_checks([path], event_name="push")
+                self.assertEqual(got, expected("full", "webui"))
+                self.assertFalse(got["webui_embed"])
+                self.assertFalse(got["rust"])
+
+    def test_docker_selection(self):
+        for path in (
+            "Dockerfile",
+            ".dockerignore",
+            "docker/entrypoint.sh",
+            "docker/smoke-test.sh",
+        ):
+            for event in ("push", "pull_request"):
+                with self.subTest(path=path, event=event):
+                    self.assertEqual(
+                        sc.select_checks([path], event_name=event),
+                        expected("full", "docker"),
+                    )
 
     def test_workflow_and_meta_self_files(self):
         self.assertEqual(
             sc.select_checks([".github/workflows/ci.yml"], event_name="push"),
-            expected("full", "rust", "anneal", "webui"),
-        )
-        self.assertEqual(
-            sc.select_checks(
-                [".github/workflows/network-bench.yml"], event_name="push"
+            expected(
+                "full", "rust", "anneal", "webui", "webui_embed", "workflows"
             ),
-            expected("full"),
         )
+        for path in (
+            ".github/workflows/release.yml",
+            ".github/workflows/network-bench.yml",
+        ):
+            for event in ("push", "pull_request"):
+                with self.subTest(path=path, event=event):
+                    self.assertEqual(
+                        sc.select_checks([path], event_name=event),
+                        expected("full", "workflows"),
+                    )
         for path in (".github/workflows/changes.yml", "tools/ci/select_checks.py"):
             for event in ("push", "pull_request"):
                 with self.subTest(path=path, event=event):
@@ -211,33 +306,70 @@ class PathSelectionTests(unittest.TestCase):
                         sc.select_checks([path], event_name=event), sc.all_checks()
                     )
 
+    def test_unknown_paths_conservatively_run_all_checks(self):
+        unknown_paths = (
+            "rust-toolchain.toml",
+            "clippy.toml",
+            "new-dir/foo.rs",
+            "misc/unknown.bin",
+            "crates-extra/lib.rs",
+            ".cargo-extra/config.toml",
+            "tools/new_tool/x.py",
+            "tools/anneal_extra/run.sh",
+            "tools/webui_extra/app.js",
+            "docker-extra/entrypoint.sh",
+            ".github/dependabot.yml",
+        )
+        for path in unknown_paths:
+            for event in ("push", "pull_request"):
+                with self.subTest(path=path, event=event):
+                    self.assertEqual(
+                        sc.select_checks([path], event_name=event),
+                        sc.all_checks(),
+                    )
+
+        for paths in (
+            ["README.md", "clippy.toml"],
+            ["crates/dashnzb-api/ui/core.js", "new-dir/foo.rs"],
+        ):
+            with self.subTest(paths=paths):
+                self.assertEqual(
+                    sc.select_checks(paths, event_name="push"), sc.all_checks()
+                )
+
     def test_prefix_and_glob_boundaries(self):
         cases = (
-            ("crates-extra/lib.rs", expected("full")),
             ("crates/dashnzb-core-extra/src/lib.rs", expected("full", "rust")),
-            (".cargo-extra/config.toml", expected("full")),
+            ("crates/dashnzb-api/ui_extra/app.js", expected("full", "rust")),
             ("docs/Cargo.toml", expected("full")),
             ("docs/Cargo.lock", expected("full")),
-            ("tools/anneal_extra/run.sh", expected("full")),
-            ("tools/webui_extra/app.js", expected("full")),
+            ("docs/Dockerfile", expected("full")),
             (
                 "crates/dashnzb-core/src/other/simd.rs",
-                expected("full", "rust", "simd"),
+                expected("full", "rust", "simd", "recovery_probe"),
+            ),
+            (
+                "crates/dashnzb-core/src/config/other_secret_store.rs",
+                expected("full", "rust", "simd", "recovery_probe"),
             ),
             (
                 "crates/dashnzb-engine/src/postproc_extra.rs",
-                expected("full", "rust", "simd"),
+                expected("full", "rust", "simd", "recovery_probe"),
             ),
             (
                 "crates/dashnzb-engine/src/engine/download_extra.rs",
-                expected("full", "rust", "simd"),
+                expected("full", "rust", "simd", "recovery_probe"),
+            ),
+            (
+                "crates/dashnzb-engine/src/engine/other_hard_links.rs",
+                expected("full", "rust", "simd", "recovery_probe"),
             ),
         )
         for path, want in cases:
             with self.subTest(path=path):
                 self.assertEqual(sc.select_checks([path], event_name="push"), want)
 
-    def test_union_of_multiple_paths_and_simd_invariant(self):
+    def test_union_of_multiple_paths_and_invariants(self):
         got = sc.select_checks(
             [
                 "README.md",
@@ -248,20 +380,41 @@ class PathSelectionTests(unittest.TestCase):
         )
         self.assertEqual(got, expected("full", "webui", "anneal"))
 
+        self.assertEqual(
+            sc.select_checks(
+                [
+                    "crates/dashnzb-api/ui/core.js",
+                    "crates/dashnzb-cli/src/main.rs",
+                ],
+                event_name="push",
+            ),
+            expected("full", "rust", "webui", "webui_embed"),
+        )
+
         for event in ("push", "pull_request"):
             for path in (
                 "README.md",
                 "docs/BENCHMARKS.md",
+                "Dockerfile",
+                ".github/workflows/release.yml",
                 "crates/dashnzb-cli/src/main.rs",
+                "crates/dashnzb-api/src/handlers/queue.rs",
+                "crates/dashnzb-api/ui/core.js",
                 "crates/dashnzb-core/src/config/mod.rs",
+                "crates/dashnzb-core/src/config/secret_store.rs",
                 "crates/dashnzb-core/src/simd.rs",
                 "tools/webui/a.cjs",
                 "tools/ci/simd_tiers.py",
                 ".github/workflows/changes.yml",
+                "rust-toolchain.toml",
             ):
                 result = sc.select_checks([path], event_name=event)
                 if result["simd_cross_os"]:
                     self.assertTrue(result["simd"], (event, path))
+                if result["simd"]:
+                    self.assertTrue(result["recovery_probe"], (event, path))
+                if any(result[flag] for flag in sc.FLAGS if flag != "full"):
+                    self.assertTrue(result["full"], (event, path))
 
 
 class GitAndEnvTests(unittest.TestCase):
@@ -293,7 +446,7 @@ class GitAndEnvTests(unittest.TestCase):
                 return subprocess.CompletedProcess(
                     command,
                     0,
-                    stdout=b"README.md\x00tools/webui/a b.cjs\x00weird\nname.txt\x00",
+                    stdout=b"README.md\x00tools/webui/a b.cjs\x00docs/weird\nname.txt\x00",
                     stderr=b"",
                 )
             raise AssertionError(f"Unexpected command: {command}")
@@ -381,14 +534,22 @@ class GitAndEnvTests(unittest.TestCase):
             self.assertEqual(sc.resolve_from_env(env), sc.all_checks())
 
     def test_non_utf8_filename_does_not_crash(self):
-        def fake_run(command, **kwargs):
-            if command[:2] == ["git", "cat-file"]:
-                return subprocess.CompletedProcess(command, 0)
-            return subprocess.CompletedProcess(
-                command, 0, stdout=b"misc/\xff.bin\x00", stderr=b""
-            )
+        def fake_run(payload):
+            def _run(command, **kwargs):
+                if command[:2] == ["git", "cat-file"]:
+                    return subprocess.CompletedProcess(command, 0)
+                return subprocess.CompletedProcess(
+                    command, 0, stdout=payload, stderr=b""
+                )
 
-        with patch("select_checks.subprocess.run", fake_run):
+            return _run
+
+        with patch("select_checks.subprocess.run", fake_run(b"misc/\xff.bin\x00")):
+            paths = sc.changed_paths(VALID_BASE)
+            self.assertEqual(len(paths), 1)
+            self.assertEqual(sc.select_checks(paths), sc.all_checks())
+
+        with patch("select_checks.subprocess.run", fake_run(b"docs/\xff.bin\x00")):
             paths = sc.changed_paths(VALID_BASE)
             self.assertEqual(len(paths), 1)
             self.assertEqual(sc.select_checks(paths), expected("full"))
@@ -419,8 +580,12 @@ class GitAndEnvTests(unittest.TestCase):
                 "rust=true",
                 "simd=true",
                 "simd_cross_os=true",
+                "recovery_probe=true",
                 "anneal=false",
                 "webui=false",
+                "webui_embed=false",
+                "workflows=false",
+                "docker=false",
             ]
             self.assertEqual(output_file.read_text(encoding="utf-8").splitlines(), expected_lines)
             self.assertEqual(stdout.getvalue().splitlines(), expected_lines)
@@ -461,7 +626,7 @@ class GitAndEnvTests(unittest.TestCase):
             }
             self.assertEqual(
                 sc.resolve_from_env(env, cwd=repo),
-                expected("full", "rust", "simd", "simd_cross_os"),
+                expected("full", "rust", "simd", "simd_cross_os", "recovery_probe"),
             )
 
             # File with spaces and quotes under tools/webui must parse cleanly via -z.

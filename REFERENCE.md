@@ -1,0 +1,366 @@
+# DashNZB reference
+
+[Quick start](README.md) · [Migration](#migration) · [Downloads](#downloads) · [Automation](#automation) · [Networking](#networking) · [Client APIs](#client-apis)
+
+## Migration
+
+In the setup wizard, preview a local `nzbget.conf` or `sabnzbd.ini` and
+select the settings to import. Review warnings and check directory paths.
+Imported NZBGet feeds and schedules start disabled. Install trusted scripts
+separately.
+
+For a standalone conversion, stop DashNZB and choose a **new** output file.
+The CLI can overwrite an existing configuration. Run one of these commands
+with the binary on your PATH.
+
+```sh
+dashnzb migrate --conf ./nzbget.conf --output ./converted.toml
+```
+
+To bring over SABnzbd jobs, export the queue and history as JSON from its
+API using `mode=queue&output=json` and `mode=history&output=json`. Omit either
+flag if you only want the other export.
+
+```sh
+dashnzb migrate --ini ./sabnzbd.ini --output ./converted.toml \
+  --queue ./queue.json --history ./history.json
+```
+
+Review the output before running `dashnzb --config ./converted.toml serve`.
+Keep the exports private.
+
+## Downloads
+
+### Server connections
+
+DashNZB tries lower priority numbers first. Servers at the same priority
+can share the work. Use automatic pipelining to adapt the number of requests
+in flight on each connection. If a provider repeatedly rejects pipelined
+commands, automatic mode falls back to sequential requests. Forced pipelining
+can disable that server until the configuration is reloaded. Sequential mode
+waits for each response before sending the next request.
+
+### Queue concurrency
+
+In **Config → Special → Network and connections**, set `max_concurrent_downloads` to
+1–4 (default 1). Each job runs its own download pipeline and shares the provider
+pool. Higher limits can increase memory and disk use. Lowering the limit lets
+current jobs finish before admitting more. SCORE alternatives remain exclusive.
+
+In **Config → Special → Extraction and post-processing**, `postproc_strategy` selects
+`serial` (one job), `balanced` (default, one standard worker plus a fast lane
+for lightweight jobs), or `parallel` (two standard workers plus the fast lane).
+The legacy `sequential_postproc=true` setting forces serial operation. The
+per-path extraction limit still applies.
+
+### Progress and file controls
+
+Open **Queue → Files** for verified, missing and failed part counts. Pause or
+resume selected files, change their order, or skip unneeded files. A live edit
+briefly drains that job to a checkpoint. **Download again** discards the selected
+file's local progress and keeps the other files. A separately paused job stays
+paused. If only held data files remain, resuming one also restarts the job.
+PAR2 recovery volumes are managed separately.
+
+In **Config → Switches**, the two progress-based automatic sort modes reorder
+waiting jobs every 30 seconds within each priority. This can override manual
+moves. Active transfers keep their positions.
+
+Queue and History show the current processing step. The percentage and ETA
+refer to that step and can reset for a new pass or nested archive. Scripts show
+elapsed time. A stalled step has no ETA until measurable progress resumes.
+
+### Measure NNTP throughput
+
+Open **Status → NNTP speed test** and select a completed download with a saved NZB. Choose all enabled servers or a single server and connection
+limit. Tests fetch real BODY articles and **consume quota**. They do not publish
+files or enqueue a download. Choose a recent, large release for a full sample.
+A small release or missing articles can yield a partial result. The rate is
+decoded payload divided by elapsed time, including connection setup.
+
+The test requires configuration write access and an idle download and
+post-processing queue. Closing the dialog requests cancellation. A run also
+stops when work starts or after 90 seconds. For API use, POST
+`mode=nntp_benchmark&name=start&value=<job-id>&size_mib=100`. Valid sizes are
+100, 1024 and 10240 MiB. Set `server` to the provider ID to specify a
+`connections` limit. Use the returned `benchmark.id` as `value` with
+`name=status` or `name=cancel` on the same mode.
+
+### Alternative releases and queue operations
+
+To keep different releases of the same episode in reserve, submit each NZB separately
+with the same optional `dupekey` and a signed integer `dupescore` (default 0).
+Use a stable identifier such as `series-42-s01e08`. Never put credentials in a group name.
+A group key enables candidate ranking. Duplicate content
+is ignored. In SCORE mode a strictly higher score upgrades a successful download
+automatically and retains the earlier output. A GOOD mark blocks upgrades. The highest
+score wins among unstarted alternatives. A started transfer takes precedence.
+Other releases stay on standby until the winner fails or an administrator chooses
+**Reject version** in History (`POST /api?mode=mark_bad&value=<job-id>`).
+Existing output files are retained. If no alternatives remain, the group can now accept a new release. Remove unwanted alternatives from the queue.
+RSS can derive the key from media titles. Check naming consistency before enabling it.
+Within one feed poll the strongest match is submitted first. Separate feeds run independently.
+
+Use `dupemode=SCORE` for ranked alternatives. `ALL` allows different releases
+regardless of score and still respects a good mark and exact-copy checks.
+`FORCE` bypasses duplicate detection even for the same NZB. For compatibility
+with Arr clients, an RPC append with ALL and an empty key keeps the local
+duplicate policy. Use a nonempty group key to explicitly group releases.
+
+Queue split and merge are for paused, unstarted jobs with independent media or documents.
+Archives, PAR2, passwords, ranked alternatives and partially downloaded jobs are excluded.
+Merge accepts up to 32 matching jobs with 16 MiB of NZB data in total.
+
+### Preview incomplete files
+
+Enable `hard_linking` with Direct Write to preview files under
+`complete_dir/.dashnzb-preview-<id>/`. Both directories must share a filesystem.
+Use a read-only player. Editing a preview changes the download itself. The
+links disappear when the writer exits. By default, `hard_linking_ignore_ext`
+excludes `.zip`, `.7z`, `.rar`, `*.7z.###` and `*.r##` where each `#` matches a digit.
+
+### Archive recovery
+
+DashNZB can request extra PAR2 volumes when verification finds damage and
+can use recovery volumes (`.rev`) to reconstruct missing RAR volumes.
+Direct Unpack can fall back to extraction after download when a repair is
+needed. Set `keep_broken_archives` to retain partial output after a failed
+repair or extraction. This setting cannot recover a download with missing
+articles and no PAR2 data.
+
+### Desktop tray
+
+Set `tray_icon = true` in `dashnzb.toml` and restart DashNZB in an interactive
+desktop session with HTTP enabled. Use the macOS menu bar icon or right-click
+the Windows or Linux tray icon to pause or resume downloads and post-processing
+independently, or pause downloads for 15 minutes. Hover for live throughput,
+active downloads and post-processing status. The helper uses private process
+pipes and receives no API key. Linux requires YAD and xdg-open.
+
+## Automation
+
+### Search and routing
+
+- A news server inherits the global proxy by default. Set `use_proxy = false`
+  for a direct NNTP connection. Indexer routing is separate.
+- Search results show **Details** and **NFO** when the indexer supplies the
+  relevant metadata. Viewing details already in the result costs no extra
+  request. Fetching MediaInfo or NFO can use indexer quota.
+- Category aliases accept case-insensitive patterns with `*` and `?`. An exact
+  category name takes precedence.
+- RSS rules can use `nzbget:series ( 1080p | 2160p ) -sample age:<7d`.
+  Keep whitespace around the parentheses and the OR operator. A feed's optional
+  script runs before filtering, including during preview. It edits the private
+  XML file named by `NZBFP_FILENAME` and returns 0 or 93 on success. Disabling
+  feed certificate verification leaves NZB downloads and cross-origin redirects protected.
+- A scheduled program must be an installed executable in `script_dir`. Use a
+  wrapper there for arguments. The scheduler passes `DASHNZB_SCHEDULE_ID`,
+  applies `script_timeout_secs` and skips overlapping runs of the same schedule.
+
+### Import, reconnects and notifications
+
+- Automatic watch imports require two matching scans. Set `watch_stable_secs`
+  to require additional quiet time (0–86400 seconds, default 0). A manual scan
+  bypasses the wait.
+- `article_retry_ms` sets the delay before reconnecting after a transient
+  NNTP failure (0–5000 ms, default 50). Provider cooldowns still apply.
+  `article_read_kib` limits individual reads to 1–1024 KiB. The default 0
+  leaves the reader in control.
+- For destinations managed on an Apprise API server, use
+  `apprises://notify.example.org/config-id?tag=media`. Treat the configuration
+  ID as a secret. The default v2 request sends it in the
+  `X-Apprise-Config-ID` header. Append `&v=1` for older servers that require
+  it in the path. Use TLS and the final endpoint since redirects are disabled.
+
+### NZBGet extension scripts
+
+Install trusted executables in `script_dir`. Use a single file with a legacy
+`### NZBGET POST-PROCESSING SCRIPT ###` header or a direct child directory with
+a [manifest.json](https://nzbget.com/documentation/extension-scripts/) and a
+regular executable named by `main`. Keep interpreters and dependencies installed
+locally. Discovery reads metadata without executing scripts. Select the file or
+directory name in the relevant hook settings. The Switches page generates
+fields from declared options, including choices and numeric ranges.
+
+`get_config` includes `misc.extensions`. POST `set_config` with section `misc`,
+keyword `extension_options` and JSON value `["Example",{"Port":"25"}]`.
+Omit keys to keep them or use null to restore defaults. Options are stored
+in local configuration, omitted from configuration backups and passed to
+that extension as both original and normalized `NZBPO_` names. Protect the
+configuration file. Post-processing scripts can access the admin API key.
+
+The pre-queue hook gets a temporary NZB copy and `NZBNP_` metadata. It accepts
+`[NZB]` overrides for NZBNAME, CATEGORY, PRIORITY and PAUSED=1. Changes to the
+copy are discarded. Post-processing provides `NZBPP_`, job parameters
+(`NZBPR_`) and RPC credentials. Legacy PAR/unpack flags reflect requested
+processing and overall outcome. Notifications map added, post-processing start
+and completion events to `NZBNA_`. Scheduled programs receive `NZBSP_TASKID`
+and RSS transformations receive `NZBFP_`. Declared post-process extensions
+can return 93 for success or 95 to skip. Script commands, repeatable sections
+and post-process relocation requests are outside this compatibility subset.
+
+## Networking
+
+### Provider proxy selection
+
+In **Proxy → Named NNTP proxies**, save a name and a `socks5://`, `socks5h://`
+or `http://` CONNECT endpoint. Select that name in the server editor, inherit
+global routing, or choose direct access. A named route ignores global bypass
+rules and fails if its endpoint is missing. Reusing a name replaces the endpoint
+for all bound servers. Unbind servers before deleting a proxy.
+
+POST `mode=set_proxy` with `proxy_name` and `proxy_url` or `delete_named=1`.
+Use `proxy_name=global`, `direct` or a saved name in `set_server` and
+`test_server`. Configuration responses list names only. Store the configuration
+file securely because proxy URLs may contain credentials.
+
+### Embedding the WebUI
+
+Local administrators can configure embedding under **Config → General**.
+Leave `x_frame_options = true` and list any trusted HTTPS dashboard origins
+in `frame_ancestors`. With an empty list only same-origin framing is allowed.
+Setting `x_frame_options = false` disables both framing restrictions and allows
+any site to embed the UI, even if a list was saved. Reload the page after
+changing the policy. A legacy import warns before any manual relaxation.
+
+### Built-in HTTPS
+
+Open **Config → General → HTTPS**. Leave HTTPS off when a reverse proxy terminates TLS. Otherwise choose a single hostname and an unused TLS port on the same listen address. Save and restart DashNZB. Configure your clients with the HTTPS URL directly. Sign in again when switching to a new hostname.
+
+- **Manual certificate** reads a PEM certificate chain (leaf first) and a matching unencrypted PEM private key from local files. DashNZB checks for changes each minute. **Reload certificate** applies them immediately. A failed reload keeps the current certificate in service.
+- **Automatic** uses Let's Encrypt. Review the [subscriber agreement](https://letsencrypt.org/repository/) before opting in. The staging CA issues untrusted test certificates. Production and staging have separate account and certificate caches.
+- **HTTP-01** requires public TCP port 80 to reach the configured HTTP port. In Docker, an example mapping is `80:8080` and `443:443`. Ensure that both IPv4 and IPv6 DNS records point to working listeners.
+- **DNS-01** requires access to the authoritative DNS zone. Enter credentials over HTTPS or localhost. DashNZB stores them in the local SecretStore and verifies TXT propagation through Cloudflare DNS over HTTPS. Changing the provider or zone requires new credentials. Use a dedicated validation zone with minimal write permissions, especially when other tools also manage DNS.
+
+#### DNS providers
+
+Use the zone that hosts the final challenge record. Cloudflare and Route 53 require a zone ID. Supply the entire credential set together when rotating keys.
+
+| Provider | Credentials and scope |
+|---|---|
+| Cloudflare | Zone ID and scoped DNS edit token |
+| AWS Route 53 | Public hosted zone ID without prefix, access key ID, secret access key and optional session token. Uses the commercial AWS endpoint and simple TXT records. Temporary credentials must be refreshed before expiry. |
+| AliDNS | AccessKey ID and AccessKey secret for the public DNS API |
+| Tencent Cloud DNSPod | Tencent Cloud SecretId and SecretKey for the default record line |
+| Porkbun | API key and secret API key with API access enabled on the domain |
+| Namecheap | API user, API key and allowlisted public IPv4 address. Use an existing basic zone with A, AAAA, CNAME, TXT, NS or ordinary MX records. Unsupported zones are rejected. |
+| OVHcloud | Region (`eu`, `ca` or `us`), application key, application secret and consumer key with record and zone refresh access |
+| Hetzner | Cloud API token with zone write access |
+| DigitalOcean | API token with domain record access |
+| GoDaddy | Production API key and secret with DNS API access |
+| Google Cloud DNS | Managed zone name and service account JSON with a PKCS#8 RSA key in the zone project |
+| Azure DNS | Public Azure subscription ID, resource group, tenant ID, application client ID and client secret |
+| DuckDNS | Dedicated subdomain such as `home.duckdns.org` and its token. All labels share one TXT slot. |
+
+Namecheap replaces all hosts in the zone. GoDaddy replaces the TXT set at one name. DashNZB reads twice before writing, but neither operation locks out concurrent changes. Avoid simultaneous edits. DuckDNS has no conditional write and recursive DNS answers can be stale. Reserve that subdomain exclusively for validation. Test with the staging CA before issuing a production certificate.
+
+#### Delegating DNS-01 via CNAME
+
+The certificate hostname can use any authoritative DNS host. For example, to issue a certificate for `nzb.example.org`, publish the following CNAME at the original host.
+
+```dns
+_acme-challenge.nzb.example.org. IN CNAME nzb-proof.example.net.
+```
+
+Keep `nzb.example.org` as the HTTPS domain. Select DNS-01 and choose the provider for `example.net`, then enter its zone and credentials. Use a dedicated target you control and keep the CNAME visible in public DNS. Do not put TXT records alongside the CNAME. DashNZB follows up to eight aliases on each challenge, writes the temporary TXT at the final target and checks the proof through the original hostname. Without a CNAME, it writes the TXT directly. Remove the delegation when you stop using the target.
+
+When enabled, HTTP serves only `/healthz`, challenge responses and optional redirects. Keep the HTTP and HTTPS ports distinct. For a nonprivileged process use a high port such as 8443. A first issuance failure leaves the management UI unavailable. For recovery set `mode = "off"` under `[https]` in the TOML and restart on a trusted network. Save the private `admin/https/secrets` directory separately when moving servers.
+
+```toml
+[https]
+mode = "automatic"
+domain = "nzb.example.com"
+port = 8443
+redirect_http = true
+challenge = "http-01"
+email = "admin@example.com"
+staging = true
+accept_terms = false # Set true only after accepting the subscriber agreement
+```
+
+Renewal starts after two thirds of the certificate lifetime. Failures trigger a warning and exponential retries up to six hours apart. Successful rotation applies to new connections without restarting downloads.
+
+## Client APIs
+
+### Scoped API clients
+
+Keep administrator credentials configured. Generate a separate high-entropy token per client
+(e.g. `openssl rand -hex 32`). Store only the lowercase SHA-256 digest of its exact text
+without a trailing newline as a key under `[scoped_api_keys]` in the TOML config.
+Set its value to `"read"` for limited queue and history listings, `"submit"` for addfile/addurl,
+or `"operator"` for both plus queue pause, resume, category, priority and move actions.
+Send the original token in X-Api-Key over HTTPS. Remove the entry and restart to revoke.
+Client grants are excluded from redacted backups.
+
+Under **Config → General → Client API keys**, create a key and copy it immediately.
+The 16-character ID identifies the grant for editing or revocation. Admin clients
+can POST form fields to `/api?mode=create_client` with `permissions` containing a
+JSON object such as `{"queue":true,"addfile":true}`. The response contains
+`client_key` once. Use `get_config` → `misc.clients` to list grants, POST
+`update_client` with `id` and the complete permissions object to replace a grant,
+or POST `revoke_client` with `id`. Other boolean permissions are `history`,
+`addurl`, `pause` (including global resume), `priority`, `category` and `reorder`.
+Scoped JSON-RPC uses the same permissions for filtered listings, status/version
+(queue permission), submission and corresponding group edits. Logs, configuration,
+deletion, post-processing and daemon administration require the full key.
+
+### SABconnect++
+
+In the extension settings, set **SABnzbd URL** to `http://127.0.0.1:8080/sabconnect` and enter the full DashNZB API key. Substitute your host and port. With a reverse proxy prefix such as `/nzb`, use `https://your-host/nzb/sabconnect`.
+
+Timed pause uses the full API key and requires `config_lock = false`. Through a trusted reverse proxy, external clients can set the timer at exposure levels 2–5. A zero or non-integer duration clears the user pause. Quota holds and provider retry limits remain in effect.
+
+The popup’s **Recent downloads** shows recent and archived jobs together. The ordinary `/api` endpoint retains its archive-only filter for other clients.
+
+For notifications on the machine hosting DashNZB, the Web UI also offers **Config → Notifications → OS Desktop Notification**.
+
+### NZBGet client compatibility
+
+Use POST at `/jsonrpc` under the configured URL base with the full API key as
+the Basic password or in `X-Api-Key` over HTTPS. Browser requests with an Origin,
+Referer or Sec-Fetch-Site header are refused. The request body limit is 32 MiB.
+The `version` method reports the compatible protocol dialect (21.1).
+The read-only `config` method exposes output directories, categories, unpack
+policy and day-based retention. Other supported methods are `status`, `pausedownload`, `resumedownload`,
+`listgroups`, `history`, `append`, `listfiles`, `postqueue`, `log` and `editqueue`.
+Management methods include `pausepost`, `resumepost`, `pausescan`, `resumescan`,
+`scan` (optional wait flag), `fetchfeed` (1-based feed number, 0 for all),
+`rate` (KiB/s), `scheduleresume` (seconds, 0 cancels the in-memory timer),
+`loadlog` (retained job messages), `writelog`, `shutdown` and `reload` (restart request).
+`loadconfig` reads the public subset from disk. `saveconfig` accepts only a single
+`DownloadRate` string option in KiB/s and updates the persistent bandwidth ceiling.
+Use `configtemplates` for the built-in compatibility template. `editserver` accepts
+an array of ID and Active pairs. `testserver` uses explicit credentials only.
+`servervolumes` reports aggregate (ID 0) and per-server totals, persistent custom
+counters, 60 second slots, 60 minute slots, 24 hour slots and daily byte and
+article counts. Read each ring from its current slot backwards. Daily entries
+start at `FirstDay` and include idle dates. Slots use the server clock.
+Use **Status → Provider traffic** or `mode=server_stats&series=1` for chronological
+data. After upgrading, existing lifetime totals remain available. New time
+series begin when tracking starts, with no reconstruction of earlier traffic.
+`resetservervolume` accepts a server ID
+(0 for the summary or -1 for all) and `CUSTOM`, leaving quota usage intact.
+`viewfeed` lists retained feed entries. `previewfeed` evaluates the supplied
+HTTP(S) feed and filters without adding jobs. It skips caching and rejects
+script requests. Both methods omit download URLs to protect credentials.
+Read-only diagnostics include `sysinfo` (OS and CPU architecture) and
+`systemhealth` (storage, servers and feeds). `loadextensions(false)` lists the
+startup script inventory and `loadextensions(true)` inventories local files
+again without executing them. The result omits paths and script contents.
+`logscript` returns up to 1,000 script exit summaries without output or arguments.
+`logupdate` is empty because DashNZB has no integrated updater.
+Use file IDs from `listfiles` for file commands and NZBIDs for group commands.
+GroupDelete retains the private work for HistoryReturn. GroupFinalDelete skips
+retention. HistoryDelete hides a record and HistoryFinalDelete removes it.
+Published files remain untouched. Post moves apply to waiting jobs within
+a priority tier. HistoryProcess requires a failed job with retained input.
+Stage progress without a measured value is reported as zero.
+Use a separate subdirectory per job for automated imports. Shared outputs
+(including category paths ending in `*`) return empty history directories to
+prevent a client from importing or cleaning up other jobs.
+Use positional parameters. For append, pass a base64 NZB or an HTTP(S) URL.
+The drone correlation tag and public post-processing parameters appear in
+queue and history Parameters. Use SetParameter commands for nonsecret script
+arguments. Scripts receive them with the `NZBPR_` prefix. AddTop and XML-RPC
+are outside this subset. Test a client's required methods
+before changing its download endpoint.

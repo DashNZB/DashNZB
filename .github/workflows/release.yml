@@ -87,8 +87,9 @@ jobs:
           ARCHIVE="dashnzb-${VERSION}-${{ matrix.target }}.tar.gz"
           mkdir -p dist/pkg
           cp "target/${{ matrix.target }}/release/dashnzb" dist/pkg/dashnzb
-          cp README.md LICENSE dist/pkg/
-          tar -czf "dist/${ARCHIVE}" -C dist/pkg dashnzb README.md LICENSE
+          docs=(README.md REFERENCE.md CONTRIBUTING.md CHANGELOG.md SECURITY.md LICENSE)
+          cp "${docs[@]}" dist/pkg/
+          tar -czf "dist/${ARCHIVE}" -C dist/pkg dashnzb "${docs[@]}"
           (cd dist && sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256")
           ls -lh dist/
       - uses: actions/upload-artifact@v4

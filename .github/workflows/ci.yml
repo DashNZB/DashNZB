@@ -36,7 +36,7 @@ jobs:
 
   anneal:
     needs: changes
-    if: needs.changes.outputs.full == 'true'
+    if: needs.changes.outputs.anneal == 'true' || needs.changes.outputs.rust == 'true'
     concurrency:
       group: ${{ needs.changes.outputs.group }}-anneal
       cancel-in-progress: true
@@ -73,16 +73,55 @@ jobs:
           path: ${{ runner.temp }}/anneal.json
           if-no-files-found: error
 
-  rust:
+  rust-lint:
     needs: changes
-    if: needs.changes.outputs.full == 'true'
+    if: needs.changes.outputs.rust == 'true'
     concurrency:
-      group: ${{ needs.changes.outputs.group }}-rust
+      group: ${{ needs.changes.outputs.group }}-rust-lint
       cancel-in-progress: true
-    name: Rust fmt, clippy, unit and integration tests
+    name: Rust fmt, clippy and architecture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure Rust toolchain components
+        run: rustup component add rustfmt clippy
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ci-clippy-x86_64
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/master' && github.event_name == 'push' }}
+      - name: Run Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Identify Rust toolchain
+        id: rust
+        run: echo "version=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/deslop-please
+          key: deslop-please-0.3.0-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}
+      - name: Install deslop-please
+        run: |
+          if [ ! -x "$HOME/.cargo/bin/deslop-please" ]; then
+            cargo install --locked deslop-please --version 0.3.0
+          fi
+      - name: Run deslop-please guard
+        run: deslop-please
+
+  rust-test:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    concurrency:
+      group: ${{ needs.changes.outputs.group }}-rust-test
+      cancel-in-progress: true
+    name: Rust unit and integration tests
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    # Clippy and the test binaries share the runner's limited disk.
     # Keep debug assertions, but omit debug symbols and incremental state.
     env:
       CARGO_INCREMENTAL: "0"
@@ -90,30 +129,22 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
-      - name: Ensure Rust toolchain components
-        run: rustup component add rustfmt clippy
-      - name: Identify Rust toolchain
-        id: rust
-        run: echo "version=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: ci-lean-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml') }}
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-      - name: Run Clippy
-        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+          key: ci-test-x86_64
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/master' && github.event_name == 'push' }}
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
       - name: Run workspace unit and integration tests
-        run: cargo test --locked --workspace --tests
+        run: cargo nextest run --locked --workspace --tests --no-fail-fast
 
   arm-clippy:
     name: ARM64 Clippy
     needs: changes
-    if: needs.changes.outputs.full == 'true'
+    if: needs.changes.outputs.rust == 'true'
     concurrency:
       group: ${{ needs.changes.outputs.group }}-arm-clippy
       cancel-in-progress: true
@@ -124,12 +155,17 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal --component clippy
-      - run: cargo +stable clippy --locked --workspace --all-targets -- -D warnings
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ci-clippy-arm64
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/master' && github.event_name == 'push' }}
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
   linux-musl:
     needs: changes
-    if: needs.changes.outputs.full == 'true'
+    if: needs.changes.outputs.rust == 'true'
     concurrency:
       group: ${{ needs.changes.outputs.group }}-linux-musl-${{ matrix.target }}
       cancel-in-progress: true
@@ -159,10 +195,11 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            target
-          key: ci-musl-${{ matrix.target }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml') }}
+            target/${{ matrix.target }}
+            target/debug
+          key: ci-musl-v2-${{ matrix.target }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml') }}
           restore-keys: |
-            ci-musl-${{ matrix.target }}-${{ steps.rust.outputs.version }}-
+            ci-musl-v2-${{ matrix.target }}-${{ steps.rust.outputs.version }}-
       - name: Check workspace for Linux musl
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
@@ -177,6 +214,8 @@ jobs:
             -e HOME=/tmp \
             -e CARGO_HOME=/cargo \
             -e CARGO_TERM_COLOR=always \
+            -e CARGO_INCREMENTAL=0 \
+            -e CARGO_PROFILE_DEV_DEBUG=0 \
             -e RUSTFLAGS \
             -e DASHNZB_BUILD_COMMIT \
             -e TARGET \
@@ -189,7 +228,7 @@ jobs:
 
   webui:
     needs: changes
-    if: needs.changes.outputs.full == 'true'
+    if: needs.changes.outputs.webui == 'true' || needs.changes.outputs.rust == 'true'
     concurrency:
       group: ${{ needs.changes.outputs.group }}-webui
       cancel-in-progress: true

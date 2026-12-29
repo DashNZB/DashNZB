@@ -8,7 +8,8 @@ import time
 # A successful run may only have checked documentation. New or renamed checks
 # must match ci.yml here before releases can reuse them.
 REQUIRED = {
-    "Rust fmt, clippy, unit and integration tests",
+    "Rust fmt, clippy and architecture",
+    "Rust unit and integration tests",
     "ARM64 Clippy",
     "Anneal tail hedge verification",
     "Linux musl check (x86_64-unknown-linux-musl)",

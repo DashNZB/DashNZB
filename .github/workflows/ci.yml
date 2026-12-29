@@ -110,6 +110,23 @@ jobs:
       - name: Run workspace unit and integration tests
         run: cargo test --locked --workspace --tests
 
+  arm-clippy:
+    name: ARM64 Clippy
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
+    concurrency:
+      group: ${{ needs.changes.outputs.group }}-arm-clippy
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy
+      - run: cargo +stable clippy --locked --workspace --all-targets -- -D warnings
+
   linux-musl:
     needs: changes
     if: needs.changes.outputs.full == 'true'

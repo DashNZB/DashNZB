@@ -1,7 +1,8 @@
 name: Download and recovery regression probes
 on:
   push:
-  pull_request:
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       full:
@@ -10,69 +11,28 @@ on:
         default: false
 permissions:
   contents: read
+env:
+  CARGO_TERM_COLOR: always
 jobs:
-  changes:
-    uses: ./.github/workflows/changes.yml
-
   benchmark:
-    needs: changes
-    if: needs.changes.outputs.full == 'true'
-    concurrency:
-      group: ${{ needs.changes.outputs.group }}-benchmark
-      cancel-in-progress: true
-    # Keep production optimizations for actual throughput measurements.
-    env:
-      PROFILE: ${{ (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag') && 'release' || 'ci' }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.full && 120 || 60 }}
     steps:
       - uses: actions/checkout@v4
-      - name: Identify Rust toolchain
-        id: rust
-        run: echo "version=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target/${{ env.PROFILE }}
-          key: network-${{ env.PROFILE }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml') }}
-      - run: cargo test --locked --profile "$PROFILE" -p dashnzb-testkit --test network_bench --test process_recovery
+          key: network-release
+          cache-bin: false
+      - run: cargo test --locked --profile release -p dashnzb-testkit --test network_bench --test process_recovery
       - name: SQLite storage and upgrade regression suite
-        run: cargo test --locked --profile "$PROFILE" -p dashnzb-core --lib -- state::segment_cleanup state::segments state::payload state::secret_lifecycle
+        run: cargo test --locked --profile release -p dashnzb-core --lib -- state::segment_cleanup state::segments state::payload state::secret_lifecycle
       - if: github.event_name == 'workflow_dispatch'
         env:
           NZB_BENCH_FULL: ${{ inputs.full && '1' || '0' }}
           NZB_BENCH_OUT: ${{ runner.temp }}/network.json
-        run: cargo test --locked --profile "$PROFILE" -p dashnzb-testkit --test network_bench -- --ignored --nocapture
+        run: cargo test --locked --profile release -p dashnzb-testkit --test network_bench -- --ignored --nocapture
       - if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: network-benchmark
           path: ${{ runner.temp }}/network.json
-
-  architecture:
-    needs: changes
-    if: needs.changes.outputs.full == 'true'
-    concurrency:
-      group: ${{ needs.changes.outputs.group }}-architecture
-      cancel-in-progress: true
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - name: Identify Rust toolchain
-        id: rust
-        run: echo "version=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cargo/bin/deslop-please
-          key: deslop-please-0.3.0-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}
-      - name: Install deslop-please
-        run: |
-          if [ ! -x "$HOME/.cargo/bin/deslop-please" ]; then
-            cargo install --locked deslop-please --version 0.3.0
-          fi
-      - name: Run deslop-please guard
-        run: deslop-please

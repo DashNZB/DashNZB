@@ -10,9 +10,42 @@ jobs:
   changes:
     uses: ./.github/workflows/changes.yml
 
-  codecs:
+  codecs-linux:
     needs: changes
-    if: needs.changes.outputs.full == 'true'
+    if: needs.changes.outputs.simd == 'true'
+    concurrency:
+      group: ${{ needs.changes.outputs.group }}-codecs-${{ matrix.target }}
+      cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable-${{ matrix.target }} --profile minimal && rustup default stable-${{ matrix.target }}
+      # Cache third-party dependencies only. Avoid a second cache
+      # for infrequent builds with the shipping profile.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: env.SIMD_PROFILE == 'ci'
+        with:
+          key: simd-${{ matrix.target }}
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/master' && github.event_name == 'push' }}
+      - name: Native and capped SIMD tests on the same CPU
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        env:
+          SIMD_INCLUDE_PROBES: "1"
+        run: python3 tools/ci/simd_tiers.py
+      - name: Native SIMD tests
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: python3 tools/ci/simd_tiers.py --native-only --toolchain "stable-${{ matrix.target }}"
+
+  codecs-cross-os:
+    needs: changes
+    if: needs.changes.outputs.simd_cross_os == 'true'
     concurrency:
       group: ${{ needs.changes.outputs.group }}-codecs-${{ matrix.target }}
       cancel-in-progress: true
@@ -24,34 +57,26 @@ jobs:
           - { runner: macos-15-intel, target: x86_64-apple-darwin }
           - { runner: windows-2025, target: x86_64-pc-windows-msvc }
           - { runner: windows-11-arm, target: aarch64-pc-windows-msvc }
-          - { runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
-          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable-${{ matrix.target }} --profile minimal
-      # Cache third-party dependencies only. Avoid a second six-platform cache
+      - run: rustup toolchain install stable-${{ matrix.target }} --profile minimal && rustup default stable-${{ matrix.target }}
+      # Cache third-party dependencies only. Avoid a second cache
       # for infrequent builds with the shipping profile.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: env.SIMD_PROFILE == 'ci'
         with:
           key: simd-${{ matrix.target }}
           cache-bin: false
-          save-if: ${{ github.ref == 'refs/heads/master' }}
-      - name: Native and capped SIMD tests on the same CPU
-        if: matrix.target == 'x86_64-unknown-linux-gnu'
-        run: python3 tools/ci/simd_tiers.py
+          save-if: ${{ github.ref == 'refs/heads/master' && github.event_name == 'push' }}
       - name: Native SIMD tests
-        if: matrix.target != 'x86_64-unknown-linux-gnu'
-        run: |
-          cargo +stable-${{ matrix.target }} test --profile ${{ env.SIMD_PROFILE }} --locked -p dashnzb-core -p dashnzb-nntp -p dashnzb-engine --lib -- --ignored --nocapture report_detected_caps
-          cargo +stable-${{ matrix.target }} test --profile ${{ env.SIMD_PROFILE }} --locked -p dashnzb-core -p dashnzb-nntp -p dashnzb-engine --lib
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tools/ci/simd_tiers.py --native-only --toolchain "stable-${{ matrix.target }}"
 
   # Deterministic AVX-512 / GFNI / VBMI2 coverage under Intel SDE (Sapphire Rapids model).
   # Set the repository variable SDE_URL to an SDE "lin" tarball accepted under Intel's license.
   sde:
     needs: changes
-    if: needs.changes.outputs.full == 'true' && vars.SDE_URL != ''
+    if: needs.changes.outputs.simd_cross_os == 'true' && vars.SDE_URL != ''
     concurrency:
       group: ${{ needs.changes.outputs.group }}-sde
       cancel-in-progress: true

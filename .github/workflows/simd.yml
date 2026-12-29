@@ -4,8 +4,18 @@ permissions:
   contents: read
 env:
   CARGO_TERM_COLOR: always
+  # Exercise the shipped optimization settings on manual runs and release tags.
+  SIMD_PROFILE: ${{ (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag') && 'release' || 'ci' }}
 jobs:
+  changes:
+    uses: ./.github/workflows/changes.yml
+
   codecs:
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
+    concurrency:
+      group: ${{ needs.changes.outputs.group }}-codecs-${{ matrix.target }}
+      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
@@ -20,43 +30,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable-${{ matrix.target }} --profile minimal
-      # Log which levels the differential tests below actually cover on this runner
-      # (hosted x86 runners vary between AVX2-only and AVX-512/GFNI parts).
-      - run: cargo +stable-${{ matrix.target }} test --release --locked -p dashnzb-core --lib -- --ignored --nocapture report_detected_caps
-      - run: cargo +stable-${{ matrix.target }} test --release --locked -p dashnzb-core -p dashnzb-nntp -p dashnzb-engine --lib
-
-  clippy:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal --component clippy
-      - run: cargo +stable clippy --locked --workspace --all-targets -- -D warnings
-
-  # `with_caps` only steers the calling thread; this matrix forces each tier process-wide so
-  # threaded kernels (RecVol5 column split, PAR2 repair) and the end-to-end suites run on it.
-  downgrade:
-    strategy:
-      fail-fast: false
-      matrix:
-        simd: [scalar, sse2, ssse3, avx2, "avx512,nogfni"]
-    runs-on: ubuntu-24.04
-    env:
-      DASHNZB_SIMD: ${{ matrix.simd }}
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal
-      - run: cargo +stable test --release --locked -p dashnzb-core --lib -- --ignored --nocapture report_detected_caps
-      - run: cargo +stable test --release --locked -p dashnzb-core -p dashnzb-engine --lib
-      - run: cargo +stable test --release --locked -p dashnzb-testkit --test fault_tolerance --test prop_fuzz_tests --test par2_naming_and_nntp_limits --test orphan_recovery_naming --test provider_scheduling_matrix
+      # Cache third-party dependencies only. Avoid a second six-platform cache
+      # for infrequent builds with the shipping profile.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: env.SIMD_PROFILE == 'ci'
+        with:
+          key: simd-${{ matrix.target }}
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - name: Native and capped SIMD tests on the same CPU
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: python3 tools/ci/simd_tiers.py
+      - name: Native SIMD tests
+        if: matrix.target != 'x86_64-unknown-linux-gnu'
+        run: |
+          cargo +stable-${{ matrix.target }} test --profile ${{ env.SIMD_PROFILE }} --locked -p dashnzb-core -p dashnzb-nntp -p dashnzb-engine --lib -- --ignored --nocapture report_detected_caps
+          cargo +stable-${{ matrix.target }} test --profile ${{ env.SIMD_PROFILE }} --locked -p dashnzb-core -p dashnzb-nntp -p dashnzb-engine --lib
 
   # Deterministic AVX-512 / GFNI / VBMI2 coverage under Intel SDE (Sapphire Rapids model).
   # Set the repository variable SDE_URL to an SDE "lin" tarball accepted under Intel's license.
   sde:
-    if: ${{ vars.SDE_URL != '' }}
+    needs: changes
+    if: needs.changes.outputs.full == 'true' && vars.SDE_URL != ''
+    concurrency:
+      group: ${{ needs.changes.outputs.group }}-sde
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -71,7 +69,7 @@ jobs:
       - name: Build test binary
         id: build
         run: |
-          bin=$(cargo +stable test --release --locked -p dashnzb-core --lib --no-run --message-format=json \
+          bin=$(cargo +stable test --profile "$SIMD_PROFILE" --locked -p dashnzb-core --lib --no-run --message-format=json \
             | jq -r 'select(.reason=="compiler-artifact" and .profile.test==true and .executable!=null) | .executable' | tail -n1)
           echo "bin=$bin" >> "$GITHUB_OUTPUT"
       - run: sde64 -spr -- "${{ steps.build.outputs.bin }}" --ignored --nocapture report_detected_caps

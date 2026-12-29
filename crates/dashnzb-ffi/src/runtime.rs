@@ -288,11 +288,10 @@ fn run_engine(
         Ok(Err(e)) => Some(format!("{e:#}")),
         Err(_) => Some("the engine panicked".to_string()),
     };
-    shared
-        .events
-        .push(json!({ "kind": "stopped", "error": error }));
-    shared.events.close();
+    // A reader may submit a request as soon as it sees the terminal event.
+    let stopped = json!({ "kind": "stopped", "error": error });
     shared.set_phase(Phase::Stopped(error));
+    shared.events.close(stopped);
     rt.shutdown_timeout(RUNTIME_DRAIN_TIMEOUT);
 }
 
@@ -486,6 +485,16 @@ impl EventQueue {
     }
 
     fn push(&self, event: Value) {
+        self.enqueue(event, false);
+    }
+
+    /// Publish the last event and close under the same lock. Neither a reader
+    /// nor a late notice can slip between those two operations.
+    fn close(&self, last: Value) {
+        self.enqueue(last, true);
+    }
+
+    fn enqueue(&self, event: Value, terminal: bool) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.closed {
             return;
@@ -495,12 +504,7 @@ impl EventQueue {
             state.dropped += 1;
         }
         state.events.push_back(event);
-        self.available.notify_all();
-    }
-
-    fn close(&self) {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        state.closed = true;
+        state.closed = terminal;
         self.available.notify_all();
     }
 
@@ -591,10 +595,26 @@ mod tests {
         assert_eq!(q.pop(zero).unwrap().unwrap(), json!(2));
         assert_eq!(q.pop(zero).unwrap().unwrap(), json!(3));
         assert_eq!(q.pop(zero).unwrap(), None);
-        q.push(json!(4));
-        q.close();
+        q.close(json!(4));
         q.push(json!(5));
         assert_eq!(q.pop(zero).unwrap().unwrap(), json!(4));
+        assert_eq!(q.pop(zero).unwrap_err().code, "runtime.closed");
+    }
+
+    #[test]
+    fn terminal_event_survives_a_full_queue_and_late_notices() {
+        let q = EventQueue::new(2);
+        q.push(json!("notice"));
+        q.push(json!("stopping"));
+        q.close(json!("stopped"));
+        q.push(json!("late"));
+        let zero = Duration::ZERO;
+        assert_eq!(
+            q.pop(zero).unwrap().unwrap(),
+            json!({"kind": "lagged", "dropped": 1})
+        );
+        assert_eq!(q.pop(zero).unwrap().unwrap(), "stopping");
+        assert_eq!(q.pop(zero).unwrap().unwrap(), "stopped");
         assert_eq!(q.pop(zero).unwrap_err().code, "runtime.closed");
     }
 

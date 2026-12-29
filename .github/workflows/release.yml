@@ -14,10 +14,18 @@ env:
 
 jobs:
   version-check:
-    name: Tag matches Cargo version
+    name: Check release version and prior CI
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      reuse: ${{ steps.prior.outputs.reuse }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Compare the tag with the workspace version
         if: github.event_name == 'push' && github.ref_type == 'tag'
         run: |
@@ -28,13 +36,25 @@ jobs:
             echo "::error::Tag ${GITHUB_REF_NAME} does not match version ${CARGO_VERSION} in Cargo.toml"
             exit 1
           fi
+      - name: Check for complete CI on the release commit
+        id: prior
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci/release_ci.py
 
   verify:
     needs: version-check
+    if: needs.version-check.outputs.reuse != 'true'
     uses: ./.github/workflows/ci.yml
+    with:
+      force_full: true
 
   linux-musl-binaries:
-    needs: verify
+    needs: [version-check, verify]
+    if: &verified >-
+      !cancelled() && needs.version-check.result == 'success' &&
+      (needs.verify.result == 'success' ||
+       (needs.verify.result == 'skipped' && needs.version-check.outputs.reuse == 'true'))
     name: Build static musl (${{ matrix.target }})
     strategy:
       fail-fast: false
@@ -103,7 +123,9 @@ jobs:
   github-release:
     name: Publish GitHub Release
     needs: linux-musl-binaries
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      !cancelled() && needs.linux-musl-binaries.result == 'success' &&
+      github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -128,7 +150,8 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
 
   ghcr-build:
-    needs: verify
+    needs: [version-check, verify]
+    if: *verified
     name: Build GHCR image (${{ matrix.platform }})
     strategy:
       fail-fast: false
@@ -192,6 +215,7 @@ jobs:
   ghcr-merge:
     name: Merge multi-arch GHCR manifest
     needs: ghcr-build
+    if: ${{ !cancelled() && needs.ghcr-build.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read

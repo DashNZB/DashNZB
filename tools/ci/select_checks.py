@@ -125,6 +125,7 @@ DOCKER_PATTERNS = (
     "Dockerfile",
     ".dockerignore",
     "docker/**",
+    ".github/workflows/ci.yml",
     *META_SELF,
 )
 

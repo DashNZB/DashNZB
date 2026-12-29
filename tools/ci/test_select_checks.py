@@ -1,5 +1,6 @@
 """Offline tests for path-based CI check selection."""
 
+import re
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,99 @@ def expected(*enabled):
     unknown = active - set(sc.FLAGS)
     assert not unknown, f"Unknown flags: {unknown}"
     return {flag: flag in active for flag in sc.FLAGS}
+
+
+def _strip_yaml_scalar(value):
+    value = value.strip()
+    if match := re.fullmatch(r"'((?:[^']|'')*)'(?:\s+#.*)?", value):
+        return match.group(1).replace("''", "'")
+    if match := re.fullmatch(r'"((?:[^"\\]|\\.)*)"(?:\s+#.*)?', value):
+        return match.group(1)
+    return re.sub(r"\s+#.*$", "", value).strip()
+
+
+def _workflow_job_blocks(path):
+    """Extract raw YAML job blocks under top-level `jobs:` without PyYAML."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    in_jobs = False
+    blocks = {}
+    current = None
+    for line in lines:
+        if not in_jobs:
+            if re.match(r"^jobs:\s*(?:#.*)?$", line):
+                in_jobs = True
+            continue
+        if line and not line.startswith(" ") and not line.startswith("#"):
+            break
+        if match := re.match(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$", line):
+            current = match.group(1)
+            blocks[current] = []
+        elif current is not None:
+            blocks[current].append(line)
+    return {name: "\n".join(body) for name, body in blocks.items()}
+
+
+def _job_concurrency_group(body):
+    """Extract a job's `concurrency.group` scalar from a workflow job block."""
+    in_concurrency = False
+    concurrency_indent = 0
+    for line in body.splitlines():
+        stripped = line.lstrip(" ")
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(stripped)
+        if not in_concurrency:
+            if match := re.match(r"^concurrency:\s*(.*)$", stripped):
+                inline = _strip_yaml_scalar(match.group(1))
+                if inline:
+                    return inline
+                in_concurrency = True
+                concurrency_indent = indent
+            continue
+        if indent <= concurrency_indent:
+            break
+        if match := re.match(r"^group:\s*(.+)$", stripped):
+            return _strip_yaml_scalar(match.group(1))
+    return None
+
+
+def _job_run_commands(body):
+    """Extract `run:` script bodies from a workflow job block without PyYAML."""
+    lines = body.splitlines()
+    commands = []
+    idx = 0
+    while idx < len(lines):
+        line = lines[idx]
+        match = re.match(r"^(\s*)(?:-\s+)?run:\s*(.*)$", line)
+        if not match:
+            idx += 1
+            continue
+        base_indent = len(match.group(1))
+        value = match.group(2).strip()
+        if re.fullmatch(r"[|>][-+]?\d*(?:\s+#.*)?", value):
+            block_lines = []
+            block_indent = None
+            idx += 1
+            while idx < len(lines):
+                next_line = lines[idx]
+                if not next_line.strip():
+                    block_lines.append("")
+                    idx += 1
+                    continue
+                next_indent = len(next_line) - len(next_line.lstrip(" "))
+                if block_indent is None:
+                    if next_indent <= base_indent:
+                        break
+                    block_indent = next_indent
+                elif next_indent < block_indent:
+                    break
+                block_lines.append(next_line[block_indent:])
+                idx += 1
+            commands.append("\n".join(block_lines).strip())
+        else:
+            commands.append(_strip_yaml_scalar(value))
+            idx += 1
+    return commands
 
 
 class PathSelectionTests(unittest.TestCase):
@@ -195,7 +289,13 @@ class PathSelectionTests(unittest.TestCase):
             (
                 [".github/workflows/ci.yml"],
                 expected(
-                    "full", "rust", "anneal", "webui", "webui_embed", "workflows"
+                    "full",
+                    "rust",
+                    "anneal",
+                    "webui",
+                    "webui_embed",
+                    "workflows",
+                    "docker",
                 ),
             ),
         )
@@ -286,12 +386,19 @@ class PathSelectionTests(unittest.TestCase):
         self.assertEqual(
             sc.select_checks([".github/workflows/ci.yml"], event_name="push"),
             expected(
-                "full", "rust", "anneal", "webui", "webui_embed", "workflows"
+                "full",
+                "rust",
+                "anneal",
+                "webui",
+                "webui_embed",
+                "workflows",
+                "docker",
             ),
         )
         for path in (
             ".github/workflows/release.yml",
             ".github/workflows/network-bench.yml",
+            ".github/workflows/example.yaml",
         ):
             for event in ("push", "pull_request"):
                 with self.subTest(path=path, event=event):
@@ -655,6 +762,71 @@ class GitAndEnvTests(unittest.TestCase):
             with self.subTest(flag=flag):
                 self.assertIn(f"value: ${{{{ jobs.changes.outputs.{flag} }}}}", text)
                 self.assertIn(f"{flag}: ${{{{ steps.scope.outputs.{flag} }}}}", text)
+
+    def test_ci_workflow_isolates_concurrency_groups_and_checks(self):
+        jobs = _workflow_job_blocks(ROOT / ".github/workflows/ci.yml")
+
+        self.assertNotIn("static-checks", jobs)
+        groups = {
+            name: group
+            for name, body in jobs.items()
+            if (group := _job_concurrency_group(body)) is not None
+        }
+        for name, group in groups.items():
+            self.assertNotIn(
+                "-static-checks",
+                group,
+                f"job {name!r} must not use legacy -static-checks concurrency group",
+            )
+
+        isolated_jobs = ("webui", "webui-embed", "workflow-lint", "docker-check")
+        missing = [job for job in isolated_jobs if job not in jobs]
+        self.assertEqual(missing, [], f"missing isolated CI jobs: {missing}")
+
+        isolated_groups = {}
+        for job_name in isolated_jobs:
+            with self.subTest(job=job_name):
+                group = groups.get(job_name)
+                self.assertIsNotNone(group, f"{job_name} missing concurrency group")
+                self.assertRegex(
+                    group,
+                    rf"^\$\{{\{{\s*needs\.changes\.outputs\.group\s*\}}\}}-{re.escape(job_name)}$",
+                )
+                isolated_groups[job_name] = group
+        self.assertEqual(len(set(isolated_groups.values())), len(isolated_jobs))
+
+        webui_runs = _job_run_commands(jobs["webui"])
+        self.assertFalse(
+            any("cargo test" in cmd for cmd in webui_runs),
+            "webui job should stay isolated from webui-embed cargo tests",
+        )
+
+        embed_runs = [
+            " ".join(re.sub(r"\\\n", " ", cmd).split())
+            for cmd in _job_run_commands(jobs["webui-embed"])
+        ]
+        self.assertTrue(
+            any(
+                re.search(
+                    r"(?:^|\s)cargo test --locked -p dashnzb-api --lib -- ui:: ui_ _ui(?:\s|$)",
+                    cmd,
+                )
+                for cmd in embed_runs
+            ),
+            f"webui-embed must run ui::, ui_, and _ui tests; got {embed_runs!r}",
+        )
+
+        lint_lines = [
+            re.sub(r"\s+#.*$", "", line).strip()
+            for cmd in _job_run_commands(jobs["workflow-lint"])
+            for line in cmd.splitlines()
+        ]
+        lint_lines = [line for line in lint_lines if line and not line.startswith("#")]
+        self.assertIn("actionlint", lint_lines)
+        self.assertFalse(
+            any(re.search(r"\bactionlint\b.*\.yml\b", line) for line in lint_lines),
+            f"workflow-lint must invoke bare actionlint; got {lint_lines!r}",
+        )
 
 
 if __name__ == "__main__":

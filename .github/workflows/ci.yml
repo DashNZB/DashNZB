@@ -235,11 +235,6 @@ jobs:
     name: WebUI tests
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # Match rust-test cargo profile env so read-only rust-cache restoration reuses artifacts cleanly.
-    env:
-      CARGO_INCREMENTAL: "0"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -247,22 +242,37 @@ jobs:
           node-version: 22
       - name: Run WebUI i18n and responsive tests
         run: node --test tools/webui/test_webui_i18n.cjs tools/webui/test_webui_responsive.cjs
+
+  webui-embed:
+    needs: changes
+    if: needs.changes.outputs.rust != 'true' && needs.changes.outputs.webui_embed == 'true'
+    concurrency:
+      group: ${{ needs.changes.outputs.group }}-webui-embed
+      cancel-in-progress: true
+    name: WebUI embedded asset tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Match rust-test cargo profile env so read-only rust-cache restoration reuses artifacts cleanly.
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: needs.changes.outputs.rust != 'true' && needs.changes.outputs.webui_embed == 'true'
         with:
           shared-key: ci-test-x86_64
           cache-bin: false
           save-if: false
       - name: Verify embedded WebUI assets in dashnzb-api
-        if: needs.changes.outputs.rust != 'true' && needs.changes.outputs.webui_embed == 'true'
-        run: 'cargo test --locked -p dashnzb-api --lib -- ui::'
+        run: 'cargo test --locked -p dashnzb-api --lib -- ui:: ui_ _ui'
 
-  static-checks:
-    name: Workflow and Docker static checks
+  workflow-lint:
+    name: Workflow lint
     needs: changes
-    if: needs.changes.outputs.workflows == 'true' || needs.changes.outputs.docker == 'true'
+    if: needs.changes.outputs.workflows == 'true'
     concurrency:
-      group: ${{ needs.changes.outputs.group }}-static-checks
+      group: ${{ needs.changes.outputs.group }}-workflow-lint
       cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -271,15 +281,26 @@ jobs:
         with:
           persist-credentials: false
       - name: Install actionlint
-        if: needs.changes.outputs.workflows == 'true'
         uses: taiki-e/install-action@v2
         with:
           tool: actionlint
       - name: Lint GitHub Actions workflows
-        if: needs.changes.outputs.workflows == 'true'
-        run: actionlint .github/workflows/*.yml
+        run: actionlint
+
+  docker-check:
+    name: Docker static checks
+    needs: changes
+    if: needs.changes.outputs.docker == 'true'
+    concurrency:
+      group: ${{ needs.changes.outputs.group }}-docker-check
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Check Docker scripts and Dockerfile
-        if: needs.changes.outputs.docker == 'true'
         run: |
           sh -n docker/entrypoint.sh
           bash -n docker/smoke-test.sh

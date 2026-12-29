@@ -822,10 +822,20 @@ class GitAndEnvTests(unittest.TestCase):
             for line in cmd.splitlines()
         ]
         lint_lines = [line for line in lint_lines if line and not line.startswith("#")]
-        self.assertIn("actionlint", lint_lines)
+        self.assertTrue(
+            any(
+                line == "actionlint"
+                or re.fullmatch(
+                    r"go run github\.com/rhysd/actionlint/cmd/actionlint@v\d+\.\d+\.\d+",
+                    line,
+                )
+                for line in lint_lines
+            ),
+            f"workflow-lint must let actionlint discover all workflows; got {lint_lines!r}",
+        )
         self.assertFalse(
-            any(re.search(r"\bactionlint\b.*\.yml\b", line) for line in lint_lines),
-            f"workflow-lint must invoke bare actionlint; got {lint_lines!r}",
+            any(re.search(r"\bactionlint\b.*\.ya?ml\b", line) for line in lint_lines),
+            f"workflow-lint must not restrict workflow extensions; got {lint_lines!r}",
         )
 
 

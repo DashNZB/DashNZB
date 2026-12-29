@@ -51,7 +51,7 @@ jobs:
 
   linux-musl-binaries:
     needs: [version-check, verify]
-    if: &verified >-
+    if: >-
       !cancelled() && needs.version-check.result == 'success' &&
       (needs.verify.result == 'success' ||
        (needs.verify.result == 'skipped' && needs.version-check.outputs.reuse == 'true'))
@@ -69,6 +69,26 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+      - name: Pull rust:alpine and identify Rust toolchain
+        id: rust
+        run: |
+          docker pull rust:alpine
+          echo "version=$(docker run --rm rust:alpine rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/${{ matrix.target }}/release/deps
+            target/${{ matrix.target }}/release/build
+            target/${{ matrix.target }}/release/.fingerprint
+            target/release/deps
+            target/release/build
+            target/release/.fingerprint
+          key: release-musl-${{ matrix.target }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml') }}
+          restore-keys: |
+            release-musl-${{ matrix.target }}-${{ steps.rust.outputs.version }}-
       - name: Build static Linux musl binary (with jemalloc)
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
@@ -112,6 +132,15 @@ jobs:
           tar -czf "dist/${ARCHIVE}" -C dist/pkg dashnzb "${docs[@]}"
           (cd dist && sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256")
           ls -lh dist/
+      - name: Prune workspace artifacts before caching
+        run: |
+          for dir in "target/${{ matrix.target }}/release" "target/release"; do
+            rm -rf \
+              "$dir"/deps/dashnzb* \
+              "$dir"/deps/libdashnzb* \
+              "$dir"/build/dashnzb-* \
+              "$dir"/.fingerprint/dashnzb-*
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: linux-musl-${{ matrix.target }}
@@ -150,8 +179,12 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
 
   ghcr-build:
-    needs: [version-check, verify]
-    if: *verified
+    needs: [version-check, verify, linux-musl-binaries]
+    if: >-
+      !cancelled() && needs.version-check.result == 'success' &&
+      needs.linux-musl-binaries.result == 'success' &&
+      (needs.verify.result == 'success' ||
+       (needs.verify.result == 'skipped' && needs.version-check.outputs.reuse == 'true'))
     name: Build GHCR image (${{ matrix.platform }})
     strategy:
       fail-fast: false
@@ -160,15 +193,36 @@ jobs:
           - runner: ubuntu-24.04
             platform: linux/amd64
             arch: amd64
+            target: x86_64-unknown-linux-musl
           - runner: ubuntu-24.04-arm
             platform: linux/arm64
             arch: arm64
+            target: aarch64-unknown-linux-musl
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-musl-${{ matrix.target }}
+          path: release-bin
+      - name: Extract prebuilt binary for Docker image
+        run: |
+          shopt -s nullglob
+          archives=(release-bin/*.tar.gz)
+          if [ "${#archives[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly 1 archive in release-bin/, found ${#archives[@]}"
+            ls -la release-bin/
+            exit 1
+          fi
+          mkdir -p dist
+          tar -xzf "${archives[0]}" -C dist dashnzb
+          chmod 0755 dist/dashnzb
+          test -s dist/dashnzb
+          rm -rf release-bin
+          ls -lh dist/dashnzb
       - name: Set lowercased image name
         id: image
         run: echo "name=ghcr.io/$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
@@ -183,11 +237,12 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
-          build-args: DASHNZB_BUILD_COMMIT=${{ github.sha }}
+          target: runtime-prebuilt
+          build-args: PREBUILT_BIN=dist/dashnzb
           platforms: ${{ matrix.platform }}
           load: true
           tags: dashnzb-smoke:${{ matrix.arch }}
-          cache-from: type=gha,scope=ghcr-${{ matrix.arch }}
+          cache-from: type=gha,scope=ghcr-rt-${{ matrix.arch }}
       - name: Smoke-test the image before pushing
         run: docker/smoke-test.sh "dashnzb-smoke:${{ matrix.arch }}"
       - name: Build and push arch image by digest
@@ -196,11 +251,12 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
-          build-args: DASHNZB_BUILD_COMMIT=${{ github.sha }}
+          target: runtime-prebuilt
+          build-args: PREBUILT_BIN=dist/dashnzb
           platforms: ${{ matrix.platform }}
           outputs: type=image,name=${{ steps.image.outputs.name }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=ghcr-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=ghcr-${{ matrix.arch }}
+          cache-from: type=gha,scope=ghcr-rt-${{ matrix.arch }}
+          cache-to: type=gha,mode=min,scope=ghcr-rt-${{ matrix.arch }}
       - name: Export digest
         run: |
           mkdir -p /tmp/digests

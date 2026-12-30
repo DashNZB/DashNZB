@@ -18,6 +18,15 @@ import simd_tiers as simd
 
 ROOT = Path(__file__).resolve().parents[2]
 REPORT_CAPS = ["/bin/dashnzb_core", "--ignored", "--nocapture", "report_detected_caps"]
+# What report_detected_caps prints on each CPU in the tiers auto, scalar, sse2, ssse3,
+# avx2 and avx512,nogfni.
+REPORTED = {
+    "avx512+gfni": ("avx512+gfni", "scalar", "sse2", "ssse3", "avx2+gfni", "avx512"),
+    "avx512": ("avx512", "scalar", "sse2", "ssse3", "avx2", "avx512"),
+    "avx2+gfni": ("avx2+gfni", "scalar", "sse2", "ssse3", "avx2+gfni", "avx2"),
+    "avx2": ("avx2", "scalar", "sse2", "ssse3", "avx2", "avx2"),
+    "neon": ("neon", "scalar", "neon", "neon", "neon", "neon"),
+}
 
 
 def artifacts(names):
@@ -45,12 +54,12 @@ def built_targets(command):
     return tuple(targets)
 
 
-def finished(command, tier, failed=False, level=None):
-    """Return a finished test process on a CPU that supports every tier."""
+def finished(command, tier, failed=False, cpu="avx512+gfni", level=None):
+    """Return a finished test process, by default on a CPU that supports every tier."""
     stderr = None
     if command == REPORT_CAPS:
-        level = level or ("avx512+gfni" if tier == "auto" else tier.partition(",")[0])
-        stderr = f"simd: detected=avx512+gfni effective={level} vbmi2=true\n"
+        level = level or REPORTED[cpu][("auto", *simd.CAPS).index(tier)]
+        stderr = f"simd: detected={cpu} effective={level} vbmi2=true\n"
     return subprocess.CompletedProcess(command, int(failed), stderr=stderr)
 
 
@@ -338,8 +347,7 @@ class TierTests(unittest.TestCase):
                 )
             tier = kwargs["env"]["DASHNZB_SIMD"]
             runs.setdefault(tier, []).append(command)
-            level = "avx2" if tier in ("auto", "avx512,nogfni") else None
-            return finished(command, tier, level=level)
+            return finished(command, tier, cpu="avx2")
 
         with tempfile.TemporaryDirectory() as folder:
             summary = Path(folder) / "summary"
@@ -356,6 +364,39 @@ class TierTests(unittest.TestCase):
         self.assertIn("::warning::SIMD avx512,nogfni not covered", stdout.getvalue())
         self.assertGreater(len(runs["avx2"]), 1)
         self.assertEqual(runs["avx512,nogfni"], [REPORT_CAPS])
+
+    def test_expected_level_matches_the_reports_of_real_cpus(self):
+        for cpu, levels in REPORTED.items():
+            for tier, level in zip(("auto", *simd.CAPS), levels, strict=True):
+                with self.subTest(cpu=cpu, tier=tier):
+                    self.assertEqual(simd.expected_level(tier, cpu), level)
+
+    def test_cap_without_effect_fails_instead_of_looking_unsupported(self):
+        def failed_tiers(broken):
+            def fake_run(command, **kwargs):
+                if command[0] == "cargo":
+                    return subprocess.CompletedProcess(
+                        command, 0, artifacts(built_targets(command))
+                    )
+                tier = kwargs["env"]["DASHNZB_SIMD"]
+                level = "avx512+gfni" if tier in broken else None
+                return finished(command, tier, level=level)
+
+            stdout = StringIO()
+            with (
+                redirect_stdout(stdout),
+                patch.dict(os.environ, clear=True),
+                patch("simd_tiers.subprocess.run", fake_run),
+            ):
+                self.assertEqual(simd.main([]), 1)
+            return re.findall(
+                r"^\| (\S+) \| report_detected_caps \(expected \S+, got avx512\+gfni\) \|",
+                stdout.getvalue(),
+                re.MULTILINE,
+            )
+
+        self.assertEqual(failed_tiers(simd.CAPS), list(simd.CAPS))
+        self.assertEqual(failed_tiers(["avx512,nogfni"]), ["avx512,nogfni"])
 
     def test_unknown_simd_level_fails(self):
         def fake_run(command, **kwargs):

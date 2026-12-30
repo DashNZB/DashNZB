@@ -26,7 +26,8 @@ SUITES = (
 PROBE_SUITES = ("network_bench", "process_recovery")
 RECOVERY_PROBE_SUITES = ("process_recovery",)
 CAPS = ("scalar", "sse2", "ssse3", "avx2", "avx512,nogfni")
-EFFECTIVE_LEVEL = re.compile(r"^simd: detected=\S+ effective=([^\s+]+)", re.MULTILINE)
+X86_LEVELS = ("scalar", "sse2", "ssse3", "avx2", "avx512")
+REPORTED_LEVELS = re.compile(r"^simd: detected=(\S+) effective=(\S+)", re.MULTILINE)
 
 
 def parse_args(argv=None):
@@ -93,12 +94,24 @@ def build(targets, *args, toolchain=None):
     return binaries
 
 
-def effective_level(bins, env):
-    """Return the SIMD level the tests will really use, or None if it is unknown.
+def expected_level(tier, detected):
+    """Return the level that DASHNZB_SIMD=tier must give on a CPU with the detected level.
 
-    DASHNZB_SIMD can only lower the level. On a CPU without AVX-512 the avx512 tier
-    would silently repeat the AVX2 tests.
+    The variable can only lower the level: AVX2 CPUs stay at AVX2 in the avx512 tier,
+    and ARM CPUs stay at NEON in every x86 tier.
     """
+    level, _, option = tier.partition(",")
+    cpu, _, gfni = detected.partition("+")
+    if tier == "auto" or (cpu not in X86_LEVELS and level != "scalar"):
+        return detected
+    if cpu in X86_LEVELS:
+        level = min(level, cpu, key=X86_LEVELS.index)
+    keeps_gfni = gfni and option != "nogfni" and level in ("avx2", "avx512")
+    return f"{level}+gfni" if keeps_gfni else level
+
+
+def reported_levels(bins, env):
+    """Return the CPU's SIMD level and the one the tests will use, or None if unknown."""
     exe, cwd = bins["dashnzb_core"]
     result = subprocess.run(
         [exe, "--ignored", "--nocapture", "report_detected_caps"],
@@ -111,8 +124,8 @@ def effective_level(bins, env):
         errors="replace",
     )
     print(result.stderr, end="", flush=True)
-    match = EFFECTIVE_LEVEL.search(result.stderr)
-    return match[1] if match and not result.returncode else None
+    match = REPORTED_LEVELS.search(result.stderr)
+    return match.groups() if match and not result.returncode else None
 
 
 def tier_commands(tier, *, include_probes=False, full_tiers=False):
@@ -206,8 +219,13 @@ def main(argv=None):
     failures = []
     for tier in tiers:
         env = dict(os.environ, DASHNZB_SIMD=tier)
-        level = effective_level(bins, env)
-        if tier != "auto" and level not in (None, tier.partition(",")[0]):
+        detected, level = reported_levels(bins, env) or (None, None)
+        problem = None
+        if level is None:
+            problem = "report_detected_caps"
+        elif level != (expected := expected_level(tier, detected)):
+            problem = f"report_detected_caps (expected {expected}, got {level})"
+        elif tier != "auto" and level.partition("+")[0] != tier.partition(",")[0]:
             print(f"::warning::SIMD {tier} not covered, this CPU only reaches {level}")
             rows.append(f"| {tier} | not covered, CPU only reaches {level} | 0.0 |")
             continue
@@ -219,8 +237,8 @@ def main(argv=None):
             bins,
             env,
         )
-        if level is None:
-            failed.insert(0, "report_detected_caps")
+        if problem:
+            failed.insert(0, problem)
         if failed:
             failures.append(tier)
             print(f"::error::SIMD {tier} failed in {', '.join(failed)}")

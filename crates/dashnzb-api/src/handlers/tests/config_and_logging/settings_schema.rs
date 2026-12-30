@@ -121,12 +121,15 @@ async fn settings_schema_keeps_related_settings_together() {
                 .collect()
         })
         .collect();
-    let related: &[&[&str]] = &[&[
-        "pause_on_post_processing",
-        "pause_on_repair",
-        "pause_on_unpack",
-        "pause_on_script",
-    ]];
+    let related: &[&[&str]] = &[
+        &[
+            "pause_on_post_processing",
+            "pause_on_repair",
+            "pause_on_unpack",
+            "pause_on_script",
+        ],
+        &["max_concurrent_unpack", "direct_unpack_threads"],
+    ];
     for keys in related {
         assert!(
             groups

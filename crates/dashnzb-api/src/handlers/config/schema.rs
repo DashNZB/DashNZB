@@ -565,8 +565,6 @@ fn processing() -> Section {
                         "keep_broken_archives",
                         "Keep broken archives (retain intact and partial files with a .broken marker)",
                     ),
-                    number("direct_unpack_threads", "Concurrent Direct Unpack sessions", 0, Some(4))
-                        .help("0 inherits the default."),
                 ],
             ),
             group(
@@ -809,7 +807,11 @@ const ADVANCED_GROUPS: &[(&str, &[&str])] = &[
     ),
     (
         "Extraction and post-processing",
-        &["postproc_strategy", "max_concurrent_unpack"],
+        &[
+            "postproc_strategy",
+            "max_concurrent_unpack",
+            "direct_unpack_threads",
+        ],
     ),
     (
         "Scripts",

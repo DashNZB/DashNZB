@@ -915,7 +915,6 @@
               ${m.postproc_priority_supported ? uiField({ id: "sw-nice", param: "nice", label: I18N.t("Post-processing CPU nice increment"), help: I18N.t("Post-processing CPU nice increment (0 = inherit, 19 = lowest priority)"), type:"number", min:0, max:19, value:m.nice ?? 0 }) : ""}
               ${m.postproc_priority_supported ? uiSelect({ id: "sw-ionice", param: "ionice", label: I18N.t("Post-processing I/O priority"), help: I18N.t("Post-processing I/O priority (0 = highest, 7 = lowest)"), options:[["",I18N.t("Inherit")], ...Array.from({length:8},(_,i)=>[String(i),String(i)]), ["idle",I18N.t("Idle")]], selected:m.ionice || "" }) : ""}
               ${uiField({ id: "sw-par2_file_threads", param: "par2_file_threads", trim: true, type: "number", min: 0, max: 64, label: I18N.t("PAR2 file verification threads"), help: I18N.t("PAR2 file verification threads (0 = inherit)"), value: m.par2_file_threads ?? 0 })}
-              ${uiField({ id: "sw-direct_unpack_threads", param: "direct_unpack_threads", trim: true, type: "number", min: 0, max: 4, label: I18N.t("Concurrent Direct Unpack sessions"), help: I18N.t("Concurrent Direct Unpack sessions (0 = inherit)"), value: m.direct_unpack_threads ?? 0 })}
               ${uiSelect({ id: "sw-prescript", param: "pre_script", label: I18N.t("Pre-Queue Script"), options: I18N.scriptOptions(scripts), selected: m.pre_script || "None" })}
               ${uiSelect({ id: "sw-endscript", param: "end_queue_script", label: I18N.t("End-of-Queue Script"), options: I18N.scriptOptions(scripts), selected: m.end_queue_script || "None" })}
             </div>
@@ -1018,7 +1017,7 @@
       [I18N.t("Download scheduling"), ["max_inflight_articles", "tail_hedging", "tail_hedge_delay_ms"]],
       [I18N.t("Disk and cache"), ["storage_io_profile", "article_cache_limit_bytes", "max_open_file_handles", "hard_linking", "hard_linking_ignore_ext"]],
       [I18N.t("Verification and repair"), ["par2_streaming_verify", "par2_full_md5_verify", "par2_inplace", "par2_threads", "par2_memory_mb", "par2_time_limit_secs"]],
-      [I18N.t("Extraction and post-processing"), ["postproc_strategy", "sequential_postproc", "max_concurrent_unpack"]],
+      [I18N.t("Extraction and post-processing"), ["postproc_strategy", "sequential_postproc", "max_concurrent_unpack", "direct_unpack_threads"]],
       [I18N.t("Script"), ["script_env_prefixes", "script_timeout_secs", "postproc_success_scripts", "postproc_failure_scripts", "unrar_bin", "sevenz_bin"]],
       [I18N.t("Performance monitoring"), ["download_timeline", "api_logging"]],
     ];

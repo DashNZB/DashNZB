@@ -246,6 +246,13 @@ pub fn validate_nntp_http_connect_proxy_url(
 }
 
 impl ProxyConfig {
+    pub fn global_endpoint(&self) -> Option<&str> {
+        self.socks5_url
+            .as_deref()
+            .or(self.http_proxy.as_deref())
+            .or(self.https_proxy.as_deref())
+    }
+
     fn named_endpoint(raw: &str) -> Option<url::Url> {
         if raw.len() > 4096 || raw.contains(super::SECRET_MASK) || raw.chars().any(char::is_control)
         {

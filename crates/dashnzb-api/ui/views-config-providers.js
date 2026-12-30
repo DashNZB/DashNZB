@@ -963,22 +963,64 @@
     return { html, bind };
   }
 
-  function proxyParams(rows) {
-    const collect = rows.map(row => row.bind());
+  function proxyParams(row) {
+    const write = row.bind();
     return form => {
       const params = APP.collectFormParams(form);
-      return collect.every(write => write(params)) ? params : null;
+      if (!write(params)) return null;
+      return params;
     };
+  }
+
+  function bindProxyTest(id, collect, key) {
+    const button = document.getElementById(id + "-test");
+    const input = document.getElementById(id);
+    const output = document.getElementById(id + "-result");
+    let busy = false;
+    let revision = 0;
+    const reset = () => {
+      revision++;
+      output.textContent = "";
+      button.disabled = busy || !input.value.trim();
+    };
+    for (const suffix of ["", "-user", "-pass", "-clear"]) {
+      document.getElementById(id + suffix)?.addEventListener("input", reset);
+    }
+    reset();
+    button.addEventListener("click", async () => {
+      if (busy || !input.value.trim()) return;
+      if (key === "proxy_url" && !/^(socks5h?|http):\/\//i.test(input.value.trim())) {
+        CFG.revealError(CFG.markFieldError(input, I18N.t("Invalid address. Example: {example}", { example: "socks5://localhost:1080" })));
+        return;
+      }
+      const params = collect(button.form);
+      if (!params || (key === "proxy_url" && !params[key])) return;
+      const current = revision;
+      busy = true;
+      button.disabled = true;
+      button.textContent = I18N.t("Testing…");
+      output.textContent = "";
+      try {
+        const r = await APP.apiRequest("proxy_test", {
+          test_endpoint: "1", target_url: "https://example.com/", global_proxy: params[key],
+        }, { method: "POST" });
+        if (current !== revision || r.stale) return;
+        output.innerHTML = r.ok
+          ? `<div class="banner ok">HTTP ${esc(r.data.http_status)} · ${esc(r.data.latency_ms)} ms · example.com</div>`
+          : `<div class="banner danger">${esc(I18N.t("Probe failed"))} · ${esc(r.error)}</div>`;
+      } finally {
+        busy = false;
+        button.disabled = !input.value.trim();
+        button.textContent = I18N.t("Test Connection");
+      }
+    });
   }
 
   function renderProxy(host, cfg, lockBanner) {
     const px = cfg.proxy || {};
-    const example = example => I18N.t("e.g. {example}", { example });
-    const rows = [
-      proxyFields("px-socks5", "socks5_url", I18N.t("SOCKS5 Proxy URL"), example("socks5://127.0.0.1:1080 · socks5h://127.0.0.1:1080"), px.socks5_url),
-      proxyFields("px-http", "http_proxy", I18N.t("HTTP Proxy URL"), example("http://127.0.0.1:8888"), px.http_proxy),
-      proxyFields("px-https", "https_proxy", I18N.t("HTTPS Proxy URL"), example("http://127.0.0.1:8888"), px.https_proxy),
-    ];
+    const testButton = id => `<button type="button" data-aux class="secondary" id="${id}-test">${esc(I18N.t("Test Connection"))}</button>`;
+    const endpoint = proxyFields("px-global", "global_proxy", I18N.t("Proxy URL"),
+      "socks5:// · socks5h:// · http:// · https://", px.global_proxy);
     const named = proxyFields("px-url", "proxy_url", I18N.t("NNTP proxy") + " URL", "socks5:// · socks5h:// · http://");
     const nntpConnectMode =
       px.nntp_over_http_connect === true ? "enabled"
@@ -987,13 +1029,12 @@
     host.innerHTML = `
       ${lockBanner}
       <div class="card">
-        <h2>${esc(I18N.t("HTTP(S) & SOCKS5 Proxy Configuration"))}</h2>
+        <h2>${esc(I18N.t("Proxy"))}</h2>
         <p class="muted">${esc(I18N.t("Proxy changes apply to new connections and requests. Transfers in progress are unaffected."))}
-          ${esc(I18N.t("SOCKS5 takes precedence over HTTP and HTTPS proxies."))}
           ${esc(I18N.t("In Auto mode NNTP uses HTTP CONNECT with an http:// proxy. If only an https:// proxy is configured, NNTP connects directly."))}
           ${esc(I18N.t("Targets matching no_proxy connect directly. Saved credentials stay masked until you replace or clear them."))}</p>
         <form id="cfg-proxy-form" class="stack">
-          ${rows.map(row => row.html).join("")}
+          ${endpoint.html}
           <div class="grid-2">
             ${uiField({ id: "px-noproxy", param: "no_proxy", trim: true, ...listField(I18N.t("Bypass Rules"), I18N.t("e.g. {example}", { example: "localhost, 127.0.0.1, .internal" })), value: (px.no_proxy || []).join(", ") })}
           </div>
@@ -1008,9 +1049,10 @@
               ["disabled", I18N.t("Disabled (direct NNTP unless SOCKS5 is set)")],
             ],
           })}
+          <div id="px-global-result" aria-live="polite"></div>
           <div class="row form-actions">
-            <button type="button" data-aux class="secondary caution" id="btn-px-clear-socks">${esc(I18N.t("Clear SOCKS5"))}</button>
-            <button type="button" data-aux class="secondary caution" id="btn-px-clear-http">${esc(I18N.t("Clear HTTP/HTTPS"))}</button>
+            ${px.global_proxy ? `<button type="button" data-aux class="secondary caution" id="btn-px-clear">${esc(I18N.t("Clear proxy"))}</button>` : ""}
+            ${testButton("px-global")}
             <button type="submit">${esc(I18N.t("save"))}</button>
           </div>
         </form>
@@ -1026,7 +1068,8 @@
             ${uiField({ id: "px-name", param: "proxy_name", required: true, trim: true, label: I18N.t("Name") })}
           </div>
           ${named.html}
-          <div class="row form-actions"><button type="submit">${esc(I18N.t("save"))}</button></div>
+          <div id="px-url-result" aria-live="polite"></div>
+          <div class="row form-actions">${testButton("px-url")}<button type="submit">${esc(I18N.t("save"))}</button></div>
         </form>
       </div>
 
@@ -1047,8 +1090,12 @@
       </div>
     `;
 
+    const collectGlobal = proxyParams(endpoint);
+    const collectNamed = proxyParams(named);
+    bindProxyTest("px-global", collectGlobal, "global_proxy");
+    bindProxyTest("px-url", collectNamed, "proxy_url");
     bindPostForm("cfg-named-proxy-form", "set_proxy", {
-      params: proxyParams([named]),
+      params: collectNamed,
       okMsg: I18N.t("Proxy configuration saved."),
       onSuccess: () => {
         const form = document.getElementById("cfg-named-proxy-form");
@@ -1057,7 +1104,7 @@
       },
     });
     bindPostForm("cfg-proxy-form", "set_proxy", {
-      params: proxyParams(rows),
+      params: collectGlobal,
       okMsg: I18N.t("Proxy configuration saved."),
       onSuccess: invalidateHash,
     });
@@ -1115,16 +1162,10 @@
           conflictMsg: I18N.t("NNTP proxy is in use"),
         }),
       },
-      { selector: "#btn-px-clear-socks", confirm: confirmProxyRemoval, mode: "set_proxy", params: { clear_socks5: "1" }, refreshOnError: false, okMsg: I18N.t("SOCKS5 proxy cleared.") },
       {
-        selector: "#btn-px-clear-http", confirm: confirmProxyRemoval,
-        mode: "set_proxy",
-        params: { clear_http_proxy: "1", clear_https_proxy: "1" },
-        refreshOnError: false,
-        okMsg: (r) =>
-          r.data && r.data.proxy && r.data.proxy.socks5_url
-            ? I18N.t("HTTP/HTTPS proxies cleared. NNTP uses SOCKS5 unless bypassed by no_proxy.")
-            : I18N.t("HTTP/HTTPS proxies cleared. NNTP now connects direct."),
+        selector: "#btn-px-clear", confirm: confirmProxyRemoval, mode: "set_proxy",
+        params: { global_proxy: "" },
+        refreshOnError: false, okMsg: I18N.t("Proxy configuration saved."),
       },
       {
         selector: "#btn-px-live-probe",

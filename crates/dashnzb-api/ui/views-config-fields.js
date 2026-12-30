@@ -97,8 +97,8 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
     if (v.valueMissing || (input.required && !value && input.dataset.trim === "1")) return I18N.t("Required");
     if (v.rangeUnderflow) return I18N.t("Minimum: {value}", { value: input.min });
     if (v.rangeOverflow) return I18N.t("Maximum: {value}", { value: input.max });
-    const socks = input.id === "px-socks5";
-    if (value && (socks || ["px-http", "px-https", "idx-url", "px-test-url"].includes(input.id))) {
+    const socks = input.id === "px-global" && /^socks5h?:/i.test(value);
+    if (value && ["px-global", "idx-url", "px-test-url"].includes(input.id)) {
       let url;
       try { url = new URL(value); } catch { /* Invalid address */ }
       const schemes = socks ? ["socks5:", "socks5h:"] : ["http:", "https:"];
@@ -427,9 +427,7 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
       ["idx-limit-count", "api_limit_count", "Max API calls"],
     ],
     proxy: [
-      ["px-socks5", "socks5_url", "SOCKS5 Proxy URL"],
-      ["px-http", "http_proxy", "HTTP Proxy URL"],
-      ["px-https", "https_proxy", "HTTPS Proxy URL"],
+      ["px-global", "global_proxy socks5 socks5h http https", "Proxy URL"],
       ["px-noproxy", "no_proxy", "Bypass Rules"],
       ["px-nntp-connect", "nntp_over_http_connect", "NNTP over HTTP CONNECT"],
       ["px-test-url", "target_url", "Target HTTP(S) URL (NZB / RSS / Indexer)"],

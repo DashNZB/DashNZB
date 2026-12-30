@@ -536,11 +536,10 @@ fn indexer_item(i: &IndexerConfig) -> Item {
 
 fn proxy(cfg: &Config) -> List {
     let p = &cfg.proxy;
-    let url = |u: &Option<String>| u.as_deref().map(redact_url_secrets).unwrap_or_default();
     let fields = vec![
-        field("socks5_url", Kind::Text, "SOCKS5 proxy").example("socks5h://127.0.0.1:1080"),
-        field("http_proxy", Kind::Text, "HTTP proxy").example("http://127.0.0.1:8888"),
-        field("https_proxy", Kind::Text, "HTTPS proxy").example("http://127.0.0.1:8888"),
+        field("global_proxy", Kind::Text, "Proxy URL")
+            .help("socks5://, socks5h://, http:// or https://")
+            .example("socks5h://127.0.0.1:1080"),
         field("no_proxy", Kind::List, "Connect directly to")
             .example("localhost, 127.0.0.1, .internal"),
         choice(
@@ -554,9 +553,12 @@ fn proxy(cfg: &Config) -> List {
         ),
     ];
     let item = Item::new("proxy", "Proxy", "")
-        .set("socks5_url", url(&p.socks5_url))
-        .set("http_proxy", url(&p.http_proxy))
-        .set("https_proxy", url(&p.https_proxy))
+        .set(
+            "global_proxy",
+            p.global_endpoint()
+                .map(redact_url_secrets)
+                .unwrap_or_default(),
+        )
         .set("no_proxy", p.no_proxy.join(", "))
         .set("nntp_over_http_connect", p.nntp_over_http_connect.as_str());
     List {

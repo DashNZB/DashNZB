@@ -27,7 +27,9 @@ use dashnzb_core::config::{
     ServerConfig, TlsVerifyLevel, SECRET_MASK,
 };
 use dashnzb_engine::engine::NzbEngine;
-use dashnzb_engine::http_client::build_http_client;
+use dashnzb_engine::http_client::{
+    build_http_client, build_http_client_no_redirect, explain_http_proxy_route,
+};
 use jiff::Timestamp;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -765,6 +767,27 @@ fn save_named_proxy(engine: &NzbEngine, params: &HashMap<String, String>) -> (St
     }
 }
 
+// A single endpoint applies to both HTTP and HTTPS destinations. The scheme
+// describes the connection to the proxy, not the destination protocol.
+fn set_global_endpoint(proxy: &mut ProxyConfig, raw: &str) -> Result<(), String> {
+    let url = rehydrate_masked_url(raw.trim(), proxy.global_endpoint(), true)?;
+    let scheme = url.split_once("://").map(|(s, _)| s.to_ascii_lowercase());
+    (proxy.socks5_url, proxy.http_proxy) = match scheme.as_deref() {
+        None if url.is_empty() => (None, None),
+        Some("socks5" | "socks5h") => {
+            validate_socks5_proxy_url(&url)?;
+            (Some(url), None)
+        }
+        Some("http" | "https") => {
+            validate_http_proxy_url("global_proxy", &url)?;
+            (None, Some(url))
+        }
+        _ => return Err("Invalid proxy URL".into()),
+    };
+    proxy.https_proxy = None;
+    Ok(())
+}
+
 fn handle_set_proxy(engine: &NzbEngine, params: &HashMap<String, String>) -> (StatusCode, Value) {
     if params.contains_key("proxy_name")
         || params.contains_key("proxy_url")
@@ -830,6 +853,14 @@ fn handle_set_proxy(engine: &NzbEngine, params: &HashMap<String, String>) -> (St
             StatusCode::BAD_REQUEST,
             json!({ "status": false, "error": e }),
         );
+    }
+    if let Some(raw) = params.get("global_proxy") {
+        if let Err(error) = set_global_endpoint(&mut next_proxy, raw) {
+            return (
+                StatusCode::BAD_REQUEST,
+                json!({"status": false, "error": error}),
+            );
+        }
     }
     if let Some(np) = params.get("no_proxy") {
         next_proxy.no_proxy = np
@@ -911,6 +942,7 @@ fn handle_set_proxy(engine: &NzbEngine, params: &HashMap<String, String>) -> (St
 pub(crate) fn proxy_to_safe_json(proxy: &ProxyConfig) -> Value {
     json!({
         "named_proxies": proxy.named_proxies.keys().collect::<Vec<_>>(),
+        "global_proxy": proxy.global_endpoint().map(redact_url_secrets),
         "socks5_url": proxy.socks5_url.as_deref().map(redact_url_secrets),
         "http_proxy": proxy.http_proxy.as_deref().map(redact_url_secrets),
         "https_proxy": proxy.https_proxy.as_deref().map(redact_url_secrets),
@@ -960,18 +992,56 @@ async fn handle_proxy_test(
             json!({ "status": false, "error": "Missing 'target_url'" }),
         );
     }
-    let cfg = engine.config_snapshot();
-    let route = engine.explain_proxy_routes(target_url, "", 563);
+    let mut proxy = engine.config_snapshot().proxy;
+    let probe = params.contains_key("global_proxy")
+        || parse_bool_opt(params.get("test_endpoint")).unwrap_or(false);
+    if let Some(raw) = params.get("global_proxy") {
+        if let Err(error) = set_global_endpoint(&mut proxy, raw) {
+            return (
+                StatusCode::BAD_REQUEST,
+                json!({"status": false, "error": error}),
+            );
+        }
+    }
+    if probe {
+        // Test the endpoint itself, regardless of bypass rules. Never use a
+        // direct connection or a proxy picked up from the environment.
+        if proxy.global_endpoint().is_none() {
+            return (
+                StatusCode::BAD_REQUEST,
+                json!({"status":false,"error":"Missing proxy URL"}),
+            );
+        }
+        proxy.no_proxy.clear();
+    }
+    let route = explain_http_proxy_route(&proxy, target_url);
+    if probe && route.proxy_url.is_none() {
+        return (
+            StatusCode::BAD_REQUEST,
+            json!({"status":false,"error":"No proxy for target"}),
+        );
+    }
     let started = std::time::Instant::now();
-    match build_http_client(&cfg.proxy, target_url, 10) {
+    let build = if probe {
+        build_http_client_no_redirect
+    } else {
+        build_http_client
+    };
+    match build(&proxy, target_url, 10) {
         Ok(client) => match client.get(target_url).send().await {
+            Ok(resp) if probe && !resp.status().is_success() && !resp.status().is_redirection() => {
+                (
+                    StatusCode::OK,
+                    json!({"status":false, "error":format!("HTTP {}", resp.status().as_u16()), "route":route}),
+                )
+            }
             Ok(resp) => (
                 StatusCode::OK,
                 json!({
                     "status": true,
                     "http_status": resp.status().as_u16(),
                     "latency_ms": started.elapsed().as_millis() as u64,
-                    "route": route["routes"]["nzb_fetch"],
+                    "route": route,
                 }),
             ),
             Err(e) => (
@@ -980,7 +1050,7 @@ async fn handle_proxy_test(
                     "status": false,
                     "error": redact_urls_in_text(&e.without_url().to_string()),
                     "latency_ms": started.elapsed().as_millis() as u64,
-                    "route": route["routes"]["nzb_fetch"],
+                    "route": route,
                 }),
             ),
         },
@@ -989,7 +1059,7 @@ async fn handle_proxy_test(
             json!({
                 "status": false,
                 "error": redact_urls_in_text(&e.to_string()),
-                "route": route["routes"]["nzb_fetch"],
+                "route": route,
             }),
         ),
     }
@@ -1678,6 +1748,101 @@ fn handle_set_ui_prefs(
 #[cfg(test)]
 mod set_proxy_tests {
     use super::*;
+
+    #[test]
+    fn global_endpoint_routes_by_scheme_and_replaces_the_previous_proxy() {
+        let mut proxy = ProxyConfig::default();
+        for (url, socks) in [
+            ("socks5://localhost:1080", true),
+            ("https://proxy.test:8443", false),
+            ("SOCKS5H://localhost:1080", true),
+            ("http://proxy.test:80", false),
+        ] {
+            set_global_endpoint(&mut proxy, url).unwrap();
+            assert_eq!(proxy.global_endpoint(), Some(url));
+            assert_eq!(proxy.socks5_url.is_some(), socks);
+            assert_eq!(proxy.http_proxy.is_some(), !socks);
+            assert!(proxy.https_proxy.is_none());
+            for target in ["http://example.org", "https://example.org"] {
+                assert!(explain_http_proxy_route(&proxy, target).proxy_url.is_some());
+            }
+        }
+        assert!(set_global_endpoint(&mut proxy, "ftp://user:secret@host").is_err());
+        assert_eq!(proxy.global_endpoint(), Some("http://proxy.test:80"));
+        set_global_endpoint(&mut proxy, "http://alice:secret@proxy.test:80").unwrap();
+        assert!(set_global_endpoint(&mut proxy, "http://alice:**********@other.test:80").is_err());
+        set_global_endpoint(&mut proxy, "").unwrap();
+        assert!(proxy.global_endpoint().is_none());
+    }
+
+    #[tokio::test]
+    async fn draft_proxy_test_uses_only_the_endpoint_without_persisting_it() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = Config::with_base_dir(dir.path());
+        cfg.proxy.no_proxy = vec!["*".to_string()];
+        let engine = NzbEngine::new(cfg).unwrap();
+        let mut params = HashMap::from([
+            ("test_endpoint".to_string(), "1".to_string()),
+            (
+                "target_url".to_string(),
+                "http://example.invalid/".to_string(),
+            ),
+        ]);
+        assert_eq!(
+            handle_proxy_test(&engine, &params).await.0,
+            StatusCode::BAD_REQUEST
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://alice:private@{}", listener.local_addr().unwrap());
+        params.insert("global_proxy".into(), url.clone());
+        for status in [204, 407] {
+            let respond = async {
+                let (socket, _) = listener.accept().await.unwrap();
+                let mut stream = BufReader::new(socket);
+                let mut line = String::new();
+                stream.read_line(&mut line).await.unwrap();
+                assert!(line.starts_with("GET http://example.invalid/ "));
+                let mut auth = false;
+                loop {
+                    line.clear();
+                    assert!(stream.read_line(&mut line).await.unwrap() > 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    auth |= line
+                        .to_ascii_lowercase()
+                        .starts_with("proxy-authorization: basic ");
+                }
+                assert!(auth);
+                stream
+                    .get_mut()
+                    .write_all(
+                        format!("HTTP/1.1 {status} Test\r\nContent-Length: 0\r\n\r\n").as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+            };
+            let (_, (_, body)) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                tokio::join!(respond, handle_proxy_test(&engine, &params))
+            })
+            .await
+            .unwrap();
+            assert_eq!(body["status"], status == 204);
+            assert!(!body.to_string().contains("private"));
+            assert_eq!(
+                engine.config_snapshot().proxy.global_endpoint(),
+                (status == 407).then_some(url.as_str())
+            );
+            assert_eq!(engine.config_snapshot().proxy.no_proxy, ["*"]);
+            if status == 204 {
+                let (_, saved) = handle_set_proxy(&engine, &params);
+                assert_eq!(saved["status"], true);
+                assert!(!saved.to_string().contains("private"));
+                params.remove("global_proxy");
+            }
+        }
+    }
 
     #[test]
     fn validate_socks5_proxy_url_enforces_scheme_host_port_and_encoded_userinfo() {

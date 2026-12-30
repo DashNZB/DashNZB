@@ -649,7 +649,7 @@ test("views-config.js renders responsive cards with data-labels across config se
     scheduling: [{ id: "sch-1", hour: 2, minute: 30, days: [1, 2], action: { action: "pause_download" }, enabled: true }],
     rss: [{ name: "feed-1", uri: ["https://example.test/rss"], filters: [], enabled: true }],
     indexers: [{ id: "stable-id", revision: 3, credential_version: 2, name: "idx-1", url: "https://indexer.example.test", api_key_configured: true, enabled: true, use_proxy: true }],
-    proxy: { socks5_url: "", http_proxy: "", https_proxy: "", no_proxy: [] },
+    proxy: { global_proxy: "", no_proxy: [] },
   };
 
   for (const [lang] of win.NZB_I18N.languages) {
@@ -877,7 +877,9 @@ test("views-config.js renders responsive cards with data-labels across config se
   assert.ok(proxyHtml.includes(win.NZB_I18N.t("Proxy changes apply to new connections and requests. Transfers in progress are unaffected.")));
   assert.doesNotMatch(proxyHtml, /setting-timing|value="https:\/\/indexer\.example\.test|value="news\.example\.test/);
   assert.equal(getEl("btn-px-live-probe").disabled, true);
-  for (const id of ["px-http", "px-https", "px-socks5", "px-noproxy", "px-url"]) {
+  assert.doesNotMatch(proxyHtml, /id="px-(?:http|https|socks5)"/);
+  for (const id of ["px-global", "px-global-test", "px-url-test"]) assert.ok(proxyHtml.includes(`id="${id}"`));
+  for (const id of [ "px-noproxy", "px-url"]) {
     const input = proxyHtml.match(new RegExp('<input id="' + id + '"[^>]*>'))[0];
     assert.doesNotMatch(input, /placeholder=/);
   }
@@ -1178,16 +1180,20 @@ test("implicit text inputs follow explicit text fields in every layout and focus
   }
 });
 
-test("proxy editors split pasted credentials and never forward masked passwords", () => {
+test("proxy editors split pasted credentials and never forward masked passwords", async () => {
   const controls = new Map();
   function field(id) {
     if (!controls.has(id)) controls.set(id, {
       value: "", checked: false,
-      addEventListener(name, fn) { this[name] = fn; },
+      addEventListener(name, fn) {
+        const prev = this[name];
+        this[name] = prev ? () => { prev(); fn(); } : fn;
+      },
     });
     return controls.get(id);
   }
   const forms = {};
+  const probes = [];
   let render, errorField;
   const shared = {
     registerSection(name, fn) { if (name === "proxy") render = fn; },
@@ -1198,36 +1204,50 @@ test("proxy editors split pasted credentials and never forward masked passwords"
   const app = {
     esc: String, uiField: ({ id, value }) => { field(id).value = value || ""; return ""; },
     uiSelect: () => "", uiCheck: () => "", bindActionButtons() {},
-    apiRequest: async () => ({ ok: false, error: "offline" }),
+    apiRequest: async (mode, params, opts) => {
+      if (mode === "proxy_test") probes.push({ params, opts });
+      return { ok: false, error: "offline" };
+    },
     bindPostForm(id, mode, opts) { forms[id] = opts.params; },
-    collectFormParams: () => ({ http_proxy: field("px-http").value, no_proxy: "localhost" }),
+    collectFormParams: () => ({ global_proxy: field("px-global").value, no_proxy: "localhost" }),
   };
   vm.runInNewContext(readUi("views-config-providers.js"), {
     window: { NZB_APP: app, NZB_I18N: { t: key => key }, NZB_VIEWS_CONFIG_SHARED: shared },
     document: { getElementById: field },
   });
-  render({}, { proxy: { http_proxy: "http://me%40example:**********@host:80" } }, "");
+  render({}, { proxy: { global_proxy: "http://me%40example:**********@host:80" } }, "");
   const collect = forms["cfg-proxy-form"];
-  assert.equal(field("px-http").value, "http://host:80");
-  assert.equal(field("px-http-user").value, "me@example");
-  assert.equal(field("px-http-pass").value, "");
+  assert.equal(field("px-global").value, "http://host:80");
+  assert.equal(field("px-global-user").value, "me@example");
+  assert.equal(field("px-global-pass").value, "");
   assert.deepEqual(collect(), { no_proxy: "localhost" });
-  field("px-http-pass").value = " @#/%: ";
-  assert.equal(collect().http_proxy, "http://me%40example:%20%40%23%2F%25%3A%20@host:80");
-  field("px-http").value = "http://other:80";
-  field("px-http").input();
+  const probe = field("px-global-test");
+  await probe.click();
+  assert.equal(probes[0].params.global_proxy, undefined);
+  assert.equal(probes[0].params.test_endpoint, "1");
+  assert.equal(probes[0].opts.method, "POST");
+  field("px-global-pass").value = " @#/%: ";
+  assert.equal(collect().global_proxy, "http://me%40example:%20%40%23%2F%25%3A%20@host:80");
+  field("px-global").value = "http://other:80";
+  field("px-global").input();
   assert.equal(collect(), null);
-  assert.equal(errorField, field("px-http-pass"));
-  field("px-http-clear").checked = true;
-  field("px-http-clear").change();
-  assert.equal(collect().http_proxy, "http://other:80");
-  for (const [id, key, scheme] of [["px-socks5", "socks5_url", "socks5h"], ["px-https", "https_proxy", "http"], ["px-url", "proxy_url", "socks5"]]) {
+  assert.equal(errorField, field("px-global-pass"));
+  field("px-global-clear").checked = true;
+  field("px-global-clear").change();
+  assert.equal(collect().global_proxy, "http://other:80");
+  for (const [id, key, scheme] of [["px-global", "global_proxy", "socks5h"], ["px-global", "global_proxy", "https"], ["px-url", "proxy_url", "socks5"]]) {
     const full = scheme + "://alice:p%40ss%23%2F@[::1]:1080";
     field(id).value = full;
     field(id).input();
     assert.equal(field(id).value, scheme + "://[::1]:1080");
     assert.equal(field(id + "-user").value, "alice");
     assert.equal(field(id + "-pass").value, "p@ss#/");
+    const btn = field(id + "-test");
+    const before = probes.length;
+    await Promise.all([btn.click(), btn.click()]);
+    assert.equal(probes.length, before + 1);
+    assert.equal(probes.at(-1).params.global_proxy, full);
+    assert.equal(btn.disabled, false);
     assert.equal((id === "px-url" ? forms["cfg-named-proxy-form"] : collect)()[key], full);
   }
 });

@@ -2797,7 +2797,7 @@ test("configuration errors are attached to fields and only the first invalid fie
   const port = field("srv-port", "port", "70000");
   port.validity.rangeOverflow = true;
   port.max = "65535";
-  const proxy = field("px-http", "http_proxy", "htp://localhost:8080");
+  const proxy = field("px-global", "global_proxy", "htp://localhost:8080");
   const form = {
     isConnected: true, querySelectorAll: () => [host, port, proxy],
     addEventListener(key, fn, capture) { if (capture) this[key] = fn; },

@@ -81,14 +81,14 @@ test("keyboard selection waits for navigation, highlights a target and clears th
     app.state.route = { tab, configSection };
     arrive = done;
   };
-  elements["px-socks5"] = {
+  elements["px-global"] = {
     closest: () => null, tabIndex: 0, focus() {}, scrollIntoView() {},
     classList: { add(name) { highlighted = name; } },
   };
   bindSettingsSearch();
-  input.value = "socks5_url";
+  input.value = "socks5";
   input.oninput();
-  assert.match(list.innerHTML, /SOCKS5 Proxy URL/);
+  assert.match(list.innerHTML, /Proxy URL/);
   assert.doesNotMatch(list.innerHTML, /socks5_url/);
   const button = { dataset: { result: 0 }, closest: () => button, click: () => list.onclick({ target: button }) };
   list.querySelectorAll = () => [button];

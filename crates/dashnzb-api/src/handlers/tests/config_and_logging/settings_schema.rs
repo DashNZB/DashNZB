@@ -716,6 +716,11 @@ async fn settings_schema_lists_edit_every_saved_field() {
             }
         }
         for (key, _) in stored {
+            if id == "proxy" && matches!(key.as_str(), "socks5_url" | "http_proxy" | "https_proxy")
+            {
+                assert!(fields.contains(&"global_proxy") && !fields.contains(&key.as_str()));
+                continue;
+            }
             let skipped = not_edited.iter().any(|(l, k, _)| *l == id && *k == key);
             assert!(
                 fields.contains(&key.as_str()) || skipped,

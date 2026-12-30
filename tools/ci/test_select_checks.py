@@ -242,6 +242,7 @@ class PathSelectionTests(unittest.TestCase):
             "Cargo.toml",
             "Cargo.lock",
             ".cargo/config.toml",
+            "rust-toolchain.toml",
         )
         for path in crate_sensitive:
             with self.subTest(path=path):
@@ -383,20 +384,29 @@ class PathSelectionTests(unittest.TestCase):
                     )
 
     def test_workflow_and_meta_self_files(self):
-        self.assertEqual(
-            sc.select_checks([".github/workflows/ci.yml"], event_name="push"),
-            expected(
-                "full",
-                "rust",
-                "anneal",
-                "webui",
-                "webui_embed",
-                "workflows",
-                "docker",
-            ),
-        )
+        # Changing the selection itself runs ci.yml, but none of the SIMD platforms.
+        for path in (
+            ".github/workflows/ci.yml",
+            ".github/workflows/changes.yml",
+            "tools/ci/select_checks.py",
+        ):
+            for event in ("push", "pull_request"):
+                with self.subTest(path=path, event=event):
+                    self.assertEqual(
+                        sc.select_checks([path], event_name=event),
+                        expected(
+                            "full",
+                            "rust",
+                            "anneal",
+                            "webui",
+                            "webui_embed",
+                            "workflows",
+                            "docker",
+                        ),
+                    )
         for path in (
             ".github/workflows/release.yml",
+            ".github/workflows/daily.yml",
             ".github/workflows/network-bench.yml",
             ".github/workflows/example.yaml",
         ):
@@ -406,16 +416,10 @@ class PathSelectionTests(unittest.TestCase):
                         sc.select_checks([path], event_name=event),
                         expected("full", "workflows"),
                     )
-        for path in (".github/workflows/changes.yml", "tools/ci/select_checks.py"):
-            for event in ("push", "pull_request"):
-                with self.subTest(path=path, event=event):
-                    self.assertEqual(
-                        sc.select_checks([path], event_name=event), sc.all_checks()
-                    )
 
     def test_unknown_paths_conservatively_run_all_checks(self):
         unknown_paths = (
-            "rust-toolchain.toml",
+            "rustfmt.toml",
             "clippy.toml",
             "new-dir/foo.rs",
             "misc/unknown.bin",
@@ -514,6 +518,7 @@ class PathSelectionTests(unittest.TestCase):
                 "tools/ci/simd_tiers.py",
                 ".github/workflows/changes.yml",
                 "rust-toolchain.toml",
+                "clippy.toml",
             ):
                 result = sc.select_checks([path], event_name=event)
                 if result["simd_cross_os"]:
@@ -779,7 +784,13 @@ class GitAndEnvTests(unittest.TestCase):
                 f"job {name!r} must not use legacy -static-checks concurrency group",
             )
 
-        isolated_jobs = ("webui", "webui-embed", "workflow-lint", "docker-check")
+        isolated_jobs = (
+            "webui",
+            "webui-embed",
+            "workflow-lint",
+            "docker-check",
+            "windows-check",
+        )
         missing = [job for job in isolated_jobs if job not in jobs]
         self.assertEqual(missing, [], f"missing isolated CI jobs: {missing}")
 

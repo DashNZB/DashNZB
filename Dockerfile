@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-ARG RUST_IMAGE=rust:1-bookworm
+ARG RUST_IMAGE=rust:1.101.0-bookworm
 
 FROM ${RUST_IMAGE} AS builder
 WORKDIR /src

@@ -21,6 +21,7 @@ release, run `./dashnzb --data-dir "$HOME/dashnzb" serve`. Otherwise,
 ### Run from source
 
 From the repository root, use stable Rust and a native build toolchain.
+With rustup, the first build downloads the Rust version pinned for this project.
 On Linux, install a C/C++ compiler, Make and CMake. On macOS, install the
 Xcode Command Line Tools and CMake.
 

@@ -34,6 +34,7 @@ CARGO_SHARED = (
     "Cargo.toml",
     "Cargo.lock",
     ".cargo/**",
+    "rust-toolchain.toml",
 )
 
 CORE_CRATES = (
@@ -63,7 +64,6 @@ SIMD_PATTERNS = (
     *CARGO_SHARED,
     ".github/workflows/simd.yml",
     "tools/ci/simd_tiers.py",
-    *META_SELF,
 )
 
 SIMD_CROSS_OS_PATTERNS = (
@@ -86,7 +86,6 @@ SIMD_CROSS_OS_PATTERNS = (
     *CARGO_SHARED,
     ".github/workflows/simd.yml",
     "tools/ci/simd_tiers.py",
-    *META_SELF,
 )
 
 RECOVERY_PROBE_PATTERNS = (

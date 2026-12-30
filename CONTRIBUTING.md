@@ -6,8 +6,9 @@ test environment needs permission to bind loopback ports.
 
 ## Checks
 
-Run these commands from the repository root with stable Rust, rustfmt, Clippy
-and Node.js installed.
+Run these commands from the repository root with rustup and Node.js installed.
+rustup downloads the Rust version pinned in `rust-toolchain.toml`. When you raise
+it, change `RUST_IMAGE` in the `Dockerfile` too.
 
 ```sh
 cargo fmt --all -- --check

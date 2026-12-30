@@ -1,0 +1,5 @@
+# Raise this together with RUST_IMAGE in the Dockerfile.
+[toolchain]
+channel = "1.101.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

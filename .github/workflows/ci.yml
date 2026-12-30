@@ -33,6 +33,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -B -m unittest discover -s tools/ci
+      - run: python3 -B -m unittest discover -s tools/bench
 
   anneal:
     needs: changes
@@ -58,7 +59,9 @@ jobs:
           key: anneal-${{ runner.os }}-${{ runner.arch }}-${{ env.ANNEAL_VERSION }}
       - name: Install Anneal
         if: steps.anneal-cache.outputs.cache-hit != 'true'
-        run: cargo install --locked cargo-anneal --version "=$ANNEAL_VERSION"
+        run: |
+          rustup toolchain install
+          cargo install --locked cargo-anneal --version "=$ANNEAL_VERSION"
       - name: Prepare pinned toolchain
         run: cargo-anneal setup
       - name: Verify selection and check receipt
@@ -87,8 +90,8 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
-      - name: Ensure Rust toolchain components
-        run: rustup component add rustfmt clippy
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
       - name: Check formatting
         run: cargo fmt --all -- --check
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -129,13 +132,15 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: ci-test-x86_64
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/master' && github.event_name == 'push' }}
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: nextest
       - name: Run workspace unit and integration tests
@@ -155,13 +160,38 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ci-clippy-arm64
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/master' && github.event_name == 'push' }}
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+  # The SIMD workflow only builds the codec crates on Windows.
+  windows-check:
+    name: Windows workspace check
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    concurrency:
+      group: ${{ needs.changes.outputs.group }}-windows-check
+      cancel-in-progress: true
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ci-check-windows
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/master' && github.event_name == 'push' }}
+      - run: cargo check --locked --workspace
 
   linux-musl:
     needs: changes
@@ -184,11 +214,12 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Pull rust:alpine and identify Rust toolchain
+      - name: Pull the image with the pinned Rust version
         id: rust
         run: |
-          docker pull rust:alpine
-          echo "version=$(docker run --rm rust:alpine rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+          version="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+          docker pull "rust:$version-alpine"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           path: |
@@ -205,6 +236,7 @@ jobs:
           RUSTFLAGS: ${{ matrix.rustflags }}
           DASHNZB_BUILD_COMMIT: ${{ github.sha }}
           TARGET: ${{ matrix.target }}
+          RUST_VERSION: ${{ steps.rust.outputs.version }}
         run: |
           mkdir -p "$HOME/.cargo" target
           docker run --rm \
@@ -221,7 +253,8 @@ jobs:
             -e TARGET \
             -e HOST_UID="$(id -u)" \
             -e HOST_GID="$(id -g)" \
-            rust:alpine sh -euxc '
+            -e RUSTUP_TOOLCHAIN="$RUST_VERSION" \
+            "rust:$RUST_VERSION-alpine" sh -euxc '
               apk add --no-cache musl-dev gcc g++ make perl su-exec
               exec su-exec "$HOST_UID:$HOST_GID" cargo check --locked --target "$TARGET" --workspace --bins --lib
             '
@@ -259,6 +292,8 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: ci-test-x86_64

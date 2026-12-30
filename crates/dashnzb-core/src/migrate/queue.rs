@@ -34,6 +34,117 @@ fn unwrap_legacy_slots<'a>(
     }
 }
 
+/// Map one slot of a legacy history API answer.
+fn legacy_history_record(
+    item: &serde_json::Value,
+    fallback_id: impl FnOnce() -> String,
+) -> HistoryRecord {
+    let nzo_id = item
+        .get("nzo_id")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .unwrap_or_else(fallback_id);
+    let name = item
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("unnamed")
+        .to_string();
+    let storage = item
+        .get("storage")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let path = item
+        .get("path")
+        .and_then(|v| v.as_str())
+        .map(String::from)
+        .unwrap_or_else(|| storage.clone());
+    HistoryRecord {
+        nzo_id,
+        nzb_name: item
+            .get("nzb_name")
+            .and_then(|v| v.as_str())
+            .map(String::from)
+            .unwrap_or_else(|| format!("{name}.nzb")),
+        name,
+        category: item
+            .get("category")
+            .and_then(|v| v.as_str())
+            .unwrap_or("*")
+            .to_string(),
+        pp: item
+            .get("pp")
+            .and_then(|v| v.as_str())
+            .unwrap_or("D")
+            .to_string(),
+        script: item
+            .get("script")
+            .and_then(|v| v.as_str())
+            .unwrap_or("None")
+            .to_string(),
+        status: item
+            .get("status")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Completed")
+            .to_string(),
+        fail_message: item
+            .get("fail_message")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        bytes: item.get("bytes").and_then(|v| v.as_u64()).unwrap_or(0),
+        storage,
+        path,
+        completed: item.get("completed").and_then(|v| v.as_i64()).unwrap_or(0),
+        download_time: item
+            .get("download_time")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0),
+        postproc_time: item
+            .get("postproc_time")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0),
+        archived: item
+            .get("archived")
+            .or_else(|| item.get("archive"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        stage_log: item
+            .get("stage_log")
+            .cloned()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default(),
+        retry_count: item
+            .get("retry_count")
+            .or_else(|| item.get("retry"))
+            .and_then(|v| v.as_u64())
+            .map(|n| n as u32)
+            .unwrap_or(0),
+        password: item
+            .get("password")
+            .and_then(|v| v.as_str())
+            .map(String::from),
+        failure_url: item
+            .get("failure_url")
+            .and_then(|v| v.as_str())
+            .map(String::from),
+        content_hash: item
+            .get("content_hash")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        perf_telemetry: item
+            .get("perf_telemetry")
+            .cloned()
+            .and_then(|v| serde_json::from_value(v).ok()),
+        stage_timings: item
+            .get("stage_timings")
+            .cloned()
+            .and_then(|v| serde_json::from_value(v).ok()),
+    }
+}
+
 /// Supports raw `Vec<HistoryRecord>`, `{"slots": [...]}`, and `{"history": {"slots": [...]}}`.
 pub fn import_legacy_history_json(store: &StateStore, json_text: &str) -> Result<usize> {
     let val = parse_legacy_slots_json(json_text, "history")?;
@@ -44,110 +155,7 @@ pub fn import_legacy_history_json(store: &StateStore, json_text: &str) -> Result
         let rec = if let Ok(exact) = serde_json::from_value::<HistoryRecord>(item.clone()) {
             exact
         } else {
-            let nzo_id = item
-                .get("nzo_id")
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.is_empty())
-                .map(String::from)
-                .unwrap_or_else(|| format!("migrated_nzo_{count}"));
-            let name = item
-                .get("name")
-                .and_then(|v| v.as_str())
-                .unwrap_or("unnamed")
-                .to_string();
-            let storage = item
-                .get("storage")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let path = item
-                .get("path")
-                .and_then(|v| v.as_str())
-                .map(String::from)
-                .unwrap_or_else(|| storage.clone());
-            HistoryRecord {
-                nzo_id,
-                nzb_name: item
-                    .get("nzb_name")
-                    .and_then(|v| v.as_str())
-                    .map(String::from)
-                    .unwrap_or_else(|| format!("{name}.nzb")),
-                name,
-                category: item
-                    .get("category")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("*")
-                    .to_string(),
-                pp: item
-                    .get("pp")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("D")
-                    .to_string(),
-                script: item
-                    .get("script")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("None")
-                    .to_string(),
-                status: item
-                    .get("status")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("Completed")
-                    .to_string(),
-                fail_message: item
-                    .get("fail_message")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-                bytes: item.get("bytes").and_then(|v| v.as_u64()).unwrap_or(0),
-                storage,
-                path,
-                completed: item.get("completed").and_then(|v| v.as_i64()).unwrap_or(0),
-                download_time: item
-                    .get("download_time")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(0),
-                postproc_time: item
-                    .get("postproc_time")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(0),
-                archived: item
-                    .get("archived")
-                    .or_else(|| item.get("archive"))
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false),
-                stage_log: item
-                    .get("stage_log")
-                    .cloned()
-                    .and_then(|v| serde_json::from_value(v).ok())
-                    .unwrap_or_default(),
-                retry_count: item
-                    .get("retry_count")
-                    .or_else(|| item.get("retry"))
-                    .and_then(|v| v.as_u64())
-                    .map(|n| n as u32)
-                    .unwrap_or(0),
-                password: item
-                    .get("password")
-                    .and_then(|v| v.as_str())
-                    .map(String::from),
-                failure_url: item
-                    .get("failure_url")
-                    .and_then(|v| v.as_str())
-                    .map(String::from),
-                content_hash: item
-                    .get("content_hash")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-                perf_telemetry: item
-                    .get("perf_telemetry")
-                    .cloned()
-                    .and_then(|v| serde_json::from_value(v).ok()),
-                stage_timings: item
-                    .get("stage_timings")
-                    .cloned()
-                    .and_then(|v| serde_json::from_value(v).ok()),
-            }
+            legacy_history_record(item, || format!("migrated_nzo_{count}"))
         };
         store.upsert_history(&rec)?;
         count += 1;

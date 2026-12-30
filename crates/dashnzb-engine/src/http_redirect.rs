@@ -196,7 +196,7 @@ fn is_local_or_lan_ipv6(ip: Ipv6Addr) -> bool {
 }
 
 /// Returns true when the URL host is loopback, RFC1918/ULA/link-local LAN IP,
-/// `.local`/`.lan`/`.home.arpa`, or a single-label intranet hostname.
+/// `.local`/`.lan`/`.home.arpa`/`.internal`, or a single-label intranet hostname.
 pub fn is_local_or_lan_host(url: &Url) -> bool {
     match url.host() {
         Some(Host::Ipv4(ip)) => is_local_or_lan_ipv4(ip),
@@ -211,6 +211,7 @@ pub fn is_local_or_lan_host(url: &Url) -> bool {
                 || norm.ends_with(".local")
                 || norm.ends_with(".lan")
                 || norm.ends_with(".home.arpa")
+                || norm.ends_with(".internal")
                 || !norm.contains('.')
         }
         None => false,
@@ -948,8 +949,8 @@ mod tests {
             assert!(validate_credentialed_http_scheme(&u, true).is_ok());
         }
 
-        // Loopback, RFC1918, IPv6 ULA/link-local, .local/.lan/.home.arpa, and single-label intranet
-        // hosts over HTTP with credentials MUST be allowed.
+        // Loopback, RFC1918, IPv6 ULA/link-local, .local/.lan/.home.arpa/.internal, and
+        // single-label intranet hosts over HTTP with credentials MUST be allowed.
         for local in [
             "http://localhost:9696/api",
             "http://sub.localhost/api",
@@ -967,6 +968,7 @@ mod tests {
             "http://aggregator.local:9696/api",
             "http://proxy-hub.lan:5076/api",
             "http://nas.home.arpa/api",
+            "http://host.docker.internal:9696/api",
             "http://indexer:9696/api",
         ] {
             let u = Url::parse(local).unwrap();

@@ -169,6 +169,31 @@ impl NzbEngine {
         self.store.upsert_history(rec)
     }
 
+    /// Add finished jobs of another program to History and return how many were new.
+    /// Jobs that History already has stay as they are.
+    pub fn import_history_records(&self, records: &[HistoryRecord]) -> Result<usize> {
+        let _gate = self.restore_gate.read();
+        let mut added = 0;
+        let mut result = Ok(());
+        for rec in records {
+            result = self.store.get_history_item(&rec.nzo_id).and_then(|old| {
+                if old.is_none() {
+                    self.store.upsert_history(rec)?;
+                    added += 1;
+                }
+                Ok(())
+            });
+            if result.is_err() {
+                break;
+            }
+        }
+        if added > 0 {
+            let _ = self.store.bump_history_update();
+            self.notify_queue();
+        }
+        result.map(|()| added)
+    }
+
     pub fn mark_history_completed(&self, ids: &[&str]) -> Result<(usize, usize)> {
         let result = self.store.mark_history_completed(ids)?;
         if result.0 != 0 {

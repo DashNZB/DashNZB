@@ -1490,6 +1490,42 @@ async fn history_retention_runs_without_user_schedules() {
     expired.expect("startup must expire old history without configured schedules");
 }
 
+#[tokio::test]
+async fn imported_history_skips_entries_that_are_already_there() {
+    let engine = TestEngine::new_default();
+    let id = engine
+        .add_nzb(
+            "own.nzb",
+            make_watch_nzb("Own", "own_missing"),
+            AddJobOptions::default(),
+        )
+        .await;
+    let mut job = engine.job(&id);
+    job.status = JobStatus::Completed;
+    job.completed_at = Some(1);
+    engine.store.update_job_progress(&job).unwrap();
+    engine.record_history_entry(&job, 0, 0).unwrap();
+    let own = engine.history_item(&id);
+
+    let entry = |nzo_id: &str, name: &str| {
+        let mut entry = own.clone();
+        entry.nzo_id = nzo_id.into();
+        entry.name = name.into();
+        entry
+    };
+    let batch = [
+        entry("SABnzbd_nzo_a", "First"),
+        entry(&id, "Imported over an own job"),
+        entry("SABnzbd_nzo_b", "Second"),
+        entry("SABnzbd_nzo_a", "Repeated"),
+    ];
+    assert_eq!(engine.import_history_records(&batch).unwrap(), 2);
+    assert_eq!(engine.import_history_records(&batch).unwrap(), 0);
+    assert_eq!(engine.history_item("SABnzbd_nzo_a").name, "First");
+    assert_eq!(engine.history_item("SABnzbd_nzo_b").name, "Second");
+    assert_eq!(engine.history_item(&id).name, own.name);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hedged_tail_steady_progress_does_not_duplicate_articles() {
     // More than two seconds in the tail, but every response gap is much

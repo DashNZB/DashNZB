@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -14,6 +15,9 @@ if _CI_DIR not in sys.path:
     sys.path.insert(0, _CI_DIR)
 
 import simd_tiers as simd
+
+ROOT = Path(__file__).resolve().parents[2]
+REPORT_CAPS = ["/bin/dashnzb_core", "--ignored", "--nocapture", "report_detected_caps"]
 
 
 def artifacts(names):
@@ -41,6 +45,15 @@ def built_targets(command):
     return tuple(targets)
 
 
+def finished(command, tier, failed=False, level=None):
+    """Return a finished test process on a CPU that supports every tier."""
+    stderr = None
+    if command == REPORT_CAPS:
+        level = level or ("avx512+gfni" if tier == "auto" else tier.partition(",")[0])
+        stderr = f"simd: detected=avx512+gfni effective={level} vbmi2=true\n"
+    return subprocess.CompletedProcess(command, int(failed), stderr=stderr)
+
+
 class TierTests(unittest.TestCase):
     @patch("simd_tiers.subprocess.run")
     def test_incomplete_build_rejected(self, run):
@@ -63,7 +76,7 @@ class TierTests(unittest.TestCase):
             self.assertEqual(kwargs["cwd"], Path("/") / name)
             runs.setdefault(tier, []).append(command)
             failed = tier == "scalar" and name == "fault_tolerance"
-            return subprocess.CompletedProcess(command, int(failed))
+            return finished(command, tier, failed)
 
         with tempfile.TemporaryDirectory() as folder:
             summary = Path(folder) / "summary"
@@ -83,7 +96,7 @@ class TierTests(unittest.TestCase):
 
         self.assertEqual(len(builds), 2)
         for command in builds:
-            self.assertEqual(command[1], "+stable")
+            self.assertEqual(command[:2], ["cargo", "test"])
             self.assertIn("--no-run", command)
             self.assertEqual(command[command.index("--profile") + 1], "release")
         self.assertEqual(built_targets(builds[1]), simd.SUITES)
@@ -116,7 +129,7 @@ class TierTests(unittest.TestCase):
             name = Path(command[0]).name
             self.assertEqual(kwargs["cwd"], Path("/") / name)
             runs.setdefault(tier, []).append(command)
-            return subprocess.CompletedProcess(command, 0)
+            return finished(command, tier)
 
         with tempfile.TemporaryDirectory() as folder:
             summary = Path(folder) / "summary"
@@ -177,7 +190,7 @@ class TierTests(unittest.TestCase):
                 )
             tier = kwargs["env"]["DASHNZB_SIMD"]
             runs.setdefault(tier, []).append(command)
-            return subprocess.CompletedProcess(command, 0)
+            return finished(command, tier)
 
         with tempfile.TemporaryDirectory() as folder:
             summary = Path(folder) / "summary"
@@ -223,7 +236,7 @@ class TierTests(unittest.TestCase):
             tier = kwargs["env"]["DASHNZB_SIMD"]
             runs.setdefault(tier, []).append(command)
             failed = Path(command[0]).name == "process_recovery"
-            return subprocess.CompletedProcess(command, int(failed))
+            return finished(command, tier, failed)
 
         with tempfile.TemporaryDirectory() as folder:
             summary = Path(folder) / "summary"
@@ -256,7 +269,7 @@ class TierTests(unittest.TestCase):
             name = Path(command[0]).name
             self.assertEqual(kwargs["cwd"], Path("/") / name)
             runs.setdefault(tier, []).append(command)
-            return subprocess.CompletedProcess(command, 0)
+            return finished(command, tier)
 
         with tempfile.TemporaryDirectory() as folder:
             summary = Path(folder) / "summary"
@@ -302,7 +315,7 @@ class TierTests(unittest.TestCase):
                     command, 0, artifacts(built_targets(command))
                 )
             failed = Path(command[0]).name == "dashnzb_engine"
-            return subprocess.CompletedProcess(command, int(failed))
+            return finished(command, kwargs["env"]["DASHNZB_SIMD"], failed)
 
         with tempfile.TemporaryDirectory() as folder:
             summary = Path(folder) / "summary"
@@ -314,6 +327,70 @@ class TierTests(unittest.TestCase):
             ):
                 self.assertEqual(simd.main(["--native-only"]), 1)
             self.assertIn("| auto | dashnzb_engine |", summary.read_text(encoding="utf-8"))
+
+    def test_tier_that_the_cpu_does_not_reach_is_reported_and_skipped(self):
+        runs = {}
+
+        def fake_run(command, **kwargs):
+            if command[0] == "cargo":
+                return subprocess.CompletedProcess(
+                    command, 0, artifacts(built_targets(command))
+                )
+            tier = kwargs["env"]["DASHNZB_SIMD"]
+            runs.setdefault(tier, []).append(command)
+            level = "avx2" if tier in ("auto", "avx512,nogfni") else None
+            return finished(command, tier, level=level)
+
+        with tempfile.TemporaryDirectory() as folder:
+            summary = Path(folder) / "summary"
+            stdout = StringIO()
+            with (
+                redirect_stdout(stdout),
+                patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}, clear=True),
+                patch("simd_tiers.subprocess.run", fake_run),
+            ):
+                self.assertEqual(simd.main([]), 0)
+            report = summary.read_text(encoding="utf-8")
+        self.assertIn("| avx2 | OK |", report)
+        self.assertIn("| avx512,nogfni | not covered, CPU only reaches avx2 |", report)
+        self.assertIn("::warning::SIMD avx512,nogfni not covered", stdout.getvalue())
+        self.assertGreater(len(runs["avx2"]), 1)
+        self.assertEqual(runs["avx512,nogfni"], [REPORT_CAPS])
+
+    def test_unknown_simd_level_fails(self):
+        def fake_run(command, **kwargs):
+            if command[0] == "cargo":
+                return subprocess.CompletedProcess(
+                    command, 0, artifacts(built_targets(command))
+                )
+            return subprocess.CompletedProcess(command, 0, stderr="")
+
+        with tempfile.TemporaryDirectory() as folder:
+            summary = Path(folder) / "summary"
+            with (
+                redirect_stdout(StringIO()),
+                patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}, clear=True),
+                patch("simd_tiers.subprocess.run", fake_run),
+            ):
+                self.assertEqual(simd.main(["--native-only"]), 1)
+            self.assertIn("| auto | report_detected_caps |", summary.read_text(encoding="utf-8"))
+
+    def test_capped_tier_filters_match_modules_with_tests(self):
+        for crate, filters in (
+            ("dashnzb-core", simd.CORE_FILTERS),
+            ("dashnzb-engine", simd.ENGINE_FILTERS),
+        ):
+            for name in filters:
+                with self.subTest(crate=crate, filter=name):
+                    module = ROOT.joinpath("crates", crate, "src", *name.split("::")[:-1])
+                    sources = [module.with_suffix(".rs"), *module.rglob("*.rs")]
+                    self.assertTrue(
+                        any(
+                            re.search(r"#\[(?:tokio::)?test\b", path.read_text(encoding="utf-8"))
+                            for path in sources
+                            if path.is_file()
+                        )
+                    )
 
     def test_probes_only_mode_builds_and_runs_only_process_recovery(self):
         builds = []

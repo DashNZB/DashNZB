@@ -3,12 +3,13 @@
 import argparse
 import json
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
 
 LIBS = ("dashnzb_core", "dashnzb_engine", "dashnzb_nntp")
-CORE_FILTERS = ("simd::", "yenc::", "par2::", "archive::", "storage::", "checksum::")
+CORE_FILTERS = ("simd::", "yenc::", "par2::", "archive::", "storage::")
 ENGINE_FILTERS = (
     "postproc::",
     "engine::download::",
@@ -25,6 +26,7 @@ SUITES = (
 PROBE_SUITES = ("network_bench", "process_recovery")
 RECOVERY_PROBE_SUITES = ("process_recovery",)
 CAPS = ("scalar", "sse2", "ssse3", "avx2", "avx512,nogfni")
+EFFECTIVE_LEVEL = re.compile(r"^simd: detected=\S+ effective=([^\s+]+)", re.MULTILINE)
 
 
 def parse_args(argv=None):
@@ -49,8 +51,7 @@ def parse_args(argv=None):
     )
     parser.add_argument(
         "--toolchain",
-        default="stable",
-        help="Rustup toolchain name without leading '+' (default: stable).",
+        help="Rustup toolchain name without leading '+' (default: rust-toolchain.toml).",
     )
     return parser.parse_args(argv)
 
@@ -59,11 +60,11 @@ def simd_profile():
     return os.environ.get("SIMD_PROFILE") or "ci"
 
 
-def build(targets, *args, toolchain="stable"):
+def build(targets, *args, toolchain=None):
     profile = simd_profile()
     command = [
         "cargo",
-        f"+{toolchain.lstrip('+')}",
+        *([f"+{toolchain.lstrip('+')}"] if toolchain else []),
         "test",
         "--locked",
         "--profile",
@@ -92,14 +93,31 @@ def build(targets, *args, toolchain="stable"):
     return binaries
 
 
+def effective_level(bins, env):
+    """Return the SIMD level the tests will really use, or None if it is unknown.
+
+    DASHNZB_SIMD can only lower the level. On a CPU without AVX-512 the avx512 tier
+    would silently repeat the AVX2 tests.
+    """
+    exe, cwd = bins["dashnzb_core"]
+    result = subprocess.run(
+        [exe, "--ignored", "--nocapture", "report_detected_caps"],
+        cwd=cwd,
+        env=env,
+        check=False,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    print(result.stderr, end="", flush=True)
+    match = EFFECTIVE_LEVEL.search(result.stderr)
+    return match[1] if match and not result.returncode else None
+
+
 def tier_commands(tier, *, include_probes=False, full_tiers=False):
     filtered = tier != "auto" and not full_tiers
     commands = [
-        (
-            "report_detected_caps",
-            "dashnzb_core",
-            ("--ignored", "--nocapture", "report_detected_caps"),
-        ),
         ("dashnzb_core", "dashnzb_core", CORE_FILTERS if filtered else ()),
         ("dashnzb_engine", "dashnzb_engine", ENGINE_FILTERS if filtered else ()),
     ]
@@ -187,14 +205,22 @@ def main(argv=None):
     tiers = ("auto",) if args.native_only else ("auto", *CAPS)
     failures = []
     for tier in tiers:
+        env = dict(os.environ, DASHNZB_SIMD=tier)
+        level = effective_level(bins, env)
+        if tier != "auto" and level not in (None, tier.partition(",")[0]):
+            print(f"::warning::SIMD {tier} not covered, this CPU only reaches {level}")
+            rows.append(f"| {tier} | not covered, CPU only reaches {level} | 0.0 |")
+            continue
         failed, elapsed = run_commands(
             f"SIMD {tier}",
             tier_commands(
                 tier, include_probes=include_probes, full_tiers=full_tiers
             ),
             bins,
-            dict(os.environ, DASHNZB_SIMD=tier),
+            env,
         )
+        if level is None:
+            failed.insert(0, "report_detected_caps")
         if failed:
             failures.append(tier)
             print(f"::error::SIMD {tier} failed in {', '.join(failed)}")

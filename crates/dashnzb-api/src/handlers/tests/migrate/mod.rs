@@ -1,3 +1,5 @@
+mod remote;
+
 use super::*;
 use crate::MAX_MIGRATE_INI_BYTES;
 use dashnzb_core::config::{IndexerConfig, QuotaPeriod, SortType, SortingRule};

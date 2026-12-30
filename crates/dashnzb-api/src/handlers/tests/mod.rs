@@ -3,7 +3,6 @@ mod auth_and_tokens;
 mod auto_backup_restore;
 mod config_and_logging;
 mod migrate;
-mod migrate_remote;
 mod nonblocking_io;
 mod queue_compat;
 mod queue_upload;

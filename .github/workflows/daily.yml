@@ -1,0 +1,53 @@
+name: Daily full checks
+
+# Pushes only check what they changed, so a green push can follow a failure that
+# it never re-tested. Run everything once a day, including the platforms, tests
+# and builds that pushes leave out.
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  simd:
+    uses: ./.github/workflows/simd.yml
+
+  arm-test:
+    name: Rust unit and integration tests (ARM64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
+        with:
+          tool: nextest
+      - name: Run workspace unit and integration tests
+        run: cargo nextest run --locked --workspace --tests --no-fail-fast
+
+  # Releases package a prebuilt binary. This is the build from the README.
+  docker-source:
+    name: Docker image built from source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -t dashnzb:source .
+      - name: Start it and check the service
+        run: docker/smoke-test.sh dashnzb:source

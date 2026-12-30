@@ -6,6 +6,7 @@ use axum::extract::State;
 use axum::http::{header, HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
+use dashnzb_core::config::TlsVerifyLevel;
 use parking_lot::Mutex;
 use serde_json::json;
 use std::collections::HashMap;
@@ -348,46 +349,58 @@ async fn sabnzbd_without_an_archive_is_counted_once() {
 async fn an_overwritten_server_keeps_its_known_password() {
     let (_mock, address) = Mock::start("/api", sabnzbd(0)).await;
     let api = TestApiHarness::new(false).await;
-    api.engine.update_config(|cfg| {
-        for (name, username) in [("news.main.invalid", "me"), ("news.block.invalid", "other")] {
-            cfg.servers.push(ServerConfig {
-                name: name.into(),
-                display_name: name.into(),
-                host: name.into(),
-                username: username.into(),
-                password: "known-pass".into(),
-                ..Default::default()
-            });
-        }
-    });
     let source = [
         ("source_app", "sabnzbd"),
         ("source_url", address.as_str()),
         ("source_key", API_KEY),
+        ("import_categories", "0"),
         ("overwrite_existing", "1"),
     ];
-    let preview = api.post_form_json("mode=migrate_preview", &source).await;
-    assert!(!preview.to_string().contains("known-pass"));
-    let needs: Vec<_> = preview["servers"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|s| s["needs_password"].as_bool().unwrap())
-        .collect();
-    // The other account on the second server is not the one SABnzbd uses.
-    assert_eq!(needs, [true, false, false]);
+    let import_over = |change: fn(&mut ServerConfig)| {
+        let (api, source) = (&api, &source);
+        async move {
+            let mut stored = ServerConfig {
+                name: "news.main.invalid".into(),
+                host: "News.Main.invalid".into(),
+                port: 563,
+                ssl: true,
+                username: "me".into(),
+                password: "known-pass".into(),
+                ..Default::default()
+            };
+            change(&mut stored);
+            api.engine.update_config(|cfg| cfg.servers = vec![stored]);
 
-    api.post_form_json("mode=migrate_apply", &source).await;
-    let cfg = api.engine.config_snapshot();
-    let main = cfg
-        .servers
-        .iter()
-        .find(|s| s.host == "news.main.invalid")
-        .unwrap();
-    assert_eq!(
-        (main.password.as_str(), main.connections, main.enabled),
-        ("known-pass", 20, true)
-    );
+            let preview = api.post_form_json("mode=migrate_preview", source).await;
+            assert!(!preview.to_string().contains("known-pass"));
+            let servers = preview["servers"].as_array().unwrap();
+            let main = servers.iter().find(|s| s["display_name"] == "Main");
+            let asked = main.unwrap()["needs_password"].as_bool().unwrap();
+
+            api.post_form_json("mode=migrate_apply", source).await;
+            let cfg = api.engine.config_snapshot();
+            let main = cfg.servers.iter().find(|s| s.display_name == "Main");
+            let main = main.unwrap();
+            assert_eq!(asked, main.password.is_empty());
+            assert_eq!(asked, !main.enabled);
+            main.password.clone()
+        }
+    };
+
+    assert_eq!(import_over(|_| {}).await, "known-pass");
+    // The password belongs to another account, or would travel another way.
+    let changes: [fn(&mut ServerConfig); 7] = [
+        |s| s.username = "other".into(),
+        |s| s.host = "news.other.invalid".into(),
+        |s| s.port = 443,
+        |s| s.ssl = false,
+        |s| s.ssl_verify = TlsVerifyLevel::Strict,
+        |s| s.use_proxy = false,
+        |s| s.proxy_name = "tunnel".into(),
+    ];
+    for (n, change) in changes.into_iter().enumerate() {
+        assert_eq!(import_over(change).await, "", "change {n}");
+    }
 }
 
 #[tokio::test]

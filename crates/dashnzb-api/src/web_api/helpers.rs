@@ -1,4 +1,4 @@
-use dashnzb_core::config::{redact_url_secrets, IpVersion, SECRET_MASK};
+use dashnzb_core::config::{redact_url_secrets, IpVersion, ServerConfig, SECRET_MASK};
 use dashnzb_core::state::{HistoryFilter, JobRecord};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -107,6 +107,17 @@ pub(crate) fn refine_history_search(filter: &mut HistoryFilter, raw_query: &str)
     intersect(&mut filter.categories, cats);
     intersect(&mut filter.statuses, statuses);
     filter.terms = text_terms;
+}
+
+/// Whether `new` would send the password stored for `stored` somewhere else, by another
+/// route or with weaker TLS.
+pub(super) fn server_target_changed(new: &ServerConfig, stored: &ServerConfig) -> bool {
+    !new.host.trim().eq_ignore_ascii_case(stored.host.trim())
+        || new.port != stored.port
+        || new.use_proxy != stored.use_proxy
+        || new.proxy_name != stored.proxy_name
+        || new.ssl != stored.ssl
+        || (stored.ssl && (new.ssl_verify as u8) < stored.ssl_verify as u8)
 }
 
 /// changed the destination away from a previously stored endpoint.

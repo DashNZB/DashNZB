@@ -6,11 +6,11 @@ mod migrate_remote;
 pub(crate) mod network_test;
 mod proxy_test;
 
-use helpers::resolve_path_within_roots;
 pub(crate) use helpers::{
     matches_queue_search, parse_bool_opt, parse_bool_param, parse_byte_size_with_units,
     parse_ip_version, refine_history_search, rehydrate_masked_url,
 };
+use helpers::{resolve_path_within_roots, server_target_changed};
 use integrations::{
     handle_del_indexer, handle_del_notification, handle_del_rss, handle_del_schedule,
     handle_del_sorting, handle_preview_sorting, handle_reorder_sorting,
@@ -572,24 +572,7 @@ async fn handle_test_server(
     if let Err(msg) = apply_server_proxy(&mut candidate, &cfg_snap, params) {
         return (StatusCode::BAD_REQUEST, json!({"status":false,"error":msg}));
     }
-    let tls_verify_rank = |lvl: TlsVerifyLevel| -> u8 {
-        match lvl {
-            TlsVerifyLevel::Disabled => 0,
-            TlsVerifyLevel::Minimal => 1,
-            TlsVerifyLevel::Medium => 2,
-            TlsVerifyLevel::Strict => 3,
-        }
-    };
-    let target_changed = existing.is_some_and(|ex| {
-        !candidate.host.trim().eq_ignore_ascii_case(ex.host.trim())
-            || candidate.port != ex.port
-            || candidate.use_proxy != ex.use_proxy
-            || candidate.proxy_name != ex.proxy_name
-            || candidate.ssl != ex.ssl
-            || (ex.ssl
-                && candidate.ssl
-                && tls_verify_rank(candidate.ssl_verify) < tls_verify_rank(ex.ssl_verify))
-    });
+    let target_changed = existing.is_some_and(|ex| server_target_changed(&candidate, ex));
 
     if target_changed {
         if params.get("password").map(|p| p.as_str()) == Some(SECRET_MASK) {

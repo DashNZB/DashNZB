@@ -1,4 +1,4 @@
-use super::helpers::parse_bool_param;
+use super::helpers::{parse_bool_param, server_target_changed};
 use super::migrate_remote::{failure_message, Failure, RemoteApp, RemoteSettings};
 use crate::MAX_MIGRATE_INI_BYTES;
 use axum::http::StatusCode;
@@ -707,7 +707,9 @@ async fn load_source(
             continue;
         }
         let known = live.servers.iter().find(|s| {
-            s.name == server.name && s.host == server.host && s.username == server.username
+            s.name == server.name
+                && s.username == server.username
+                && !server_target_changed(server, s)
         });
         server.password = typed
             .get(&server.name)

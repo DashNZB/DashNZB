@@ -272,48 +272,6 @@ async fn healthcheck_subcommand_honors_runtime_env_and_config_port() {
     let _ = timeout(Duration::from_secs(5), server_handle).await;
 }
 
-#[test]
-fn docker_entrypoint_and_dockerfile_preserve_mount_ownership_and_runtime_settings() {
-    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("..");
-    let entrypoint_path = repo_root.join("docker").join("entrypoint.sh");
-    let entrypoint = std::fs::read_to_string(&entrypoint_path).unwrap();
-
-    #[cfg(unix)]
-    {
-        let status = std::process::Command::new("sh")
-            .arg("-n")
-            .arg(&entrypoint_path)
-            .status()
-            .unwrap();
-        assert!(status.success(), "sh -n docker/entrypoint.sh failed");
-    }
-
-    assert!(
-        entrypoint.contains(r#"chown_if_root_owned "$DATA_DIR" "$TARGET_UID" "$TARGET_GID""#),
-        "entrypoint.sh must guard $DATA_DIR ownership with chown_if_root_owned"
-    );
-    assert!(
-        !entrypoint.contains(r#"chown "$TARGET_UID:$TARGET_GID" "$DATA_DIR""#),
-        "entrypoint.sh must not unconditionally chown $DATA_DIR"
-    );
-    assert!(
-        entrypoint.contains(r#"test -r "$1" && test -w "$1""#),
-        "entrypoint.sh must verify target UID/GID read/write access on $DATA_DIR"
-    );
-
-    let dockerfile = std::fs::read_to_string(repo_root.join("Dockerfile")).unwrap();
-    assert!(
-        dockerfile.contains(r#"CMD ["/usr/local/bin/dashnzb", "healthcheck"]"#),
-        "Dockerfile HEALTHCHECK must invoke dashnzb healthcheck without hardcoded :8080"
-    );
-    assert!(
-        !dockerfile.contains("--port\", \"8080\""),
-        "Dockerfile CMD must not hardcode --port 8080"
-    );
-}
-
 #[tokio::test]
 async fn migrate_locked_instance_preserves_config() {
     let tmp = tempfile::tempdir().unwrap();

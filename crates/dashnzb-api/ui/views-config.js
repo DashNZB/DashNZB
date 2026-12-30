@@ -70,7 +70,7 @@
 
   const {
     timingNote, settingTiming, hasTiming,
-    bindClientKeys, queueChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, bindConfigValidation, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch, settingTitle,
+    bindClientKeys, queueChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, bindConfigValidation, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch, settingTitle, withoutPlaced,
   } = window.NZB_CONFIG_FIELDS(section => {
     creatingSection = section;
     invalidateAndRender();
@@ -1004,7 +1004,7 @@
         ${uiField({ id: "spec-ca-pem", param: "https_ca_pem", type: "textarea", trim: true, label: caLabel, value: pem, disabled: locked, example: "-----BEGIN CERTIFICATE-----" })}
         <div class="row"><button type="submit"${locked ? " disabled" : ""}>${esc(I18N.t("save"))}</button></div>
       </form>`;
-    const items = (APP.state.specialMeta || []).filter(it => it.key !== "sequential_postproc" || !APP.state.specialMeta.some(s => s.key === "postproc_strategy"));
+    const items = withoutPlaced(APP.state.specialMeta || []).filter(it => it.key !== "sequential_postproc" || !APP.state.specialMeta.some(s => s.key === "postproc_strategy"));
     const types = new Map([
       ["integer", I18N.t("Integer")], ["optional_integer", I18N.t("Optional integer")],
       ["boolean", I18N.t("Boolean")], ["bytes", I18N.t("Bytes")],
@@ -1015,7 +1015,7 @@
       [I18N.t("Network and connections"), ["web_session_lifetime", "max_concurrent_downloads", "articles_per_request", "adaptive_pipeline", "max_pipeline_depth", "adaptive_connections", "article_retry_ms", "article_read_kib"], caForm],
       [I18N.t("Download scheduling"), ["max_inflight_articles", "tail_hedging", "tail_hedge_delay_ms"]],
       [I18N.t("Disk and cache"), ["storage_io_profile", "article_cache_limit_bytes", "max_open_file_handles", "hard_linking", "hard_linking_ignore_ext"]],
-      [I18N.t("Verification and repair"), ["par2_streaming_verify", "par2_full_md5_verify", "par2_inplace", "par2_threads", "par2_memory_mb", "par2_time_limit_secs", "quick_check_ext_ignore"]],
+      [I18N.t("Verification and repair"), ["par2_streaming_verify", "par2_full_md5_verify", "par2_inplace", "par2_threads", "par2_memory_mb", "par2_time_limit_secs"]],
       [I18N.t("Extraction and post-processing"), ["postproc_strategy", "sequential_postproc", "pause_on_repair", "pause_on_unpack", "max_concurrent_unpack"]],
       [I18N.t("Script"), ["script_env_prefixes", "script_timeout_secs", "pause_on_script", "postproc_success_scripts", "postproc_failure_scripts", "unrar_bin", "sevenz_bin"]],
       [I18N.t("Performance monitoring"), ["download_timeline", "api_logging"]],

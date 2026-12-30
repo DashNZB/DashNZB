@@ -61,6 +61,17 @@ test("legacy sequential mode resolves to the visible strategy only once", () => 
   assert.equal(findSettings("postproc", [legacy, strategy]).filter(x => x.section === "special").length, 1);
 });
 
+test("a setting that another page edits is found there and not in Special", () => {
+  const { findSettings } = setup();
+  const meta = ["quick_check_ext_ignore", "watch_dir_scan_secs", "allowed_root_dirs", "adaptive_pipeline"].map(key => ({ key }));
+  const sections = key => Array.from(findSettings(key, meta), item => item.section);
+  assert.deepEqual(sections("quick_check_ext_ignore"), ["switches"]);
+  assert.deepEqual(sections("watch_dir_scan_secs"), ["folders"]);
+  assert.deepEqual(sections("allowed_root_dirs"), ["folders"]);
+  // A server overrides the general value, so both places stay.
+  assert.deepEqual(sections("adaptive_pipeline").sort(), ["server", "special"]);
+});
+
 test("CA search only links to the local advanced editor and never indexes PEM contents", () => {
   const { app, findSettings } = setup();
   assert.equal(findSettings("https_ca_pem", []).length, 0);

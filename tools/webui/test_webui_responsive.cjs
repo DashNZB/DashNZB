@@ -637,7 +637,10 @@ test("views-config.js renders responsive cards with data-labels across config se
     { key: "max_pipeline_depth", type: "integer", description: "Maximum pipeline depth", current: 0, default: 0, effective: 2, fixed_depth: true, is_default: true },
     { key: "download_timeline", type: "boolean", description: "Save download timelines for troubleshooting", current: true, default: true, is_default: true },
     { key: "par2_inplace", description: "PAR2", type: "boolean", effect: "next_use", current: false, default: true },
+    { key: "hard_linking_ignore_ext", description: "Extensions", type: "csv", effect: "next_use", current: "", default: "" },
     { key: "allowed_root_dirs", description: "Roots", type: "csv", effect: "hot", current: "", default: "" },
+    { key: "quick_check_ext_ignore", description: "Quick check", type: "csv", effect: "next_use", current: "", default: "" },
+    { key: "watch_dir_scan_secs", description: "Scan", type: "integer", effect: "next_cycle", current: 5, default: 5 },
     { key: "article_timeout_secs", description: "Timeout", type: "integer", effect: "live", current: 30, default: 30, is_default: true },
   ];
   app.state.config = {
@@ -719,6 +722,8 @@ test("views-config.js renders responsive cards with data-labels across config se
         assert.ok(html.includes(translated("Show only non-default settings")), lang);
         assert.match(html, /data-nondefault="true" data-spec-row="par2_inplace/);
         assert.match(html, /data-spec-reset="article_timeout_secs" disabled/);
+        assert.doesNotMatch(html, /allowed_root_dirs|quick_check_ext_ignore|watch_dir_scan_secs/);
+        assert.ok(html.includes(`${translated("Special Advanced Settings")} (11)</h2>`), lang);
         assert.ok(html.includes(translated("Comma-separated")), lang);
         assert.ok(html.includes(translated("Disabled")), lang);
         assert.doesNotMatch(html, />(?:boolean|csv|true|false|integer)</);

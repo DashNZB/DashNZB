@@ -435,6 +435,12 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
     ],
   };
 
+  // Settings that have a place on another page. Server fields do not count:
+  // they override the Special value for one server.
+  const PLACED_KEYS = new Set(["general", "preferences", "folders", "switches"]
+    .flatMap(page => SEARCH_FIELDS[page].flatMap(([, keys]) => keys.split(" "))));
+  const withoutPlaced = special => special.filter(({ key }) => !PLACED_KEYS.has(key));
+
   const TITLE_KEYS = {
     bandwidth_max_bps: "bandwidth_max",
     bandwidth_limit_bps: "bandwidth_max",
@@ -449,7 +455,8 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
     return field ? I18N.settingLabel(field[2], I18N.getLang()) : name;
   }
 
-  function findSettings(query, special) {
+  function findSettings(query, meta) {
+    const special = withoutPlaced(meta);
     const normalize = s => s.normalize("NFKC").toLowerCase().replace(/[_.-]+/g, " ").trim();
     if (!normalize(query)) return [];
     const phrase = normalize(query).replace(/\s+/g, " ");
@@ -922,5 +929,5 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
 
   }
 
-  return { bindConfigValidation, timingNote, settingTiming, hasTiming, bindClientKeys, queueChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch, settingTitle };
+  return { bindConfigValidation, timingNote, settingTiming, hasTiming, bindClientKeys, queueChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch, settingTitle, withoutPlaced };
 };

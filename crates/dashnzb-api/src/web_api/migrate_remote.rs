@@ -113,7 +113,7 @@ impl RemoteApp {
             secret: secret.to_owned(),
             found: false,
         };
-        let mut redirect = None;
+        let mut redirects = Vec::new();
         for endpoint in candidates {
             remote.endpoint = endpoint;
             let answer = match app {
@@ -141,9 +141,9 @@ impl RemoteApp {
                 remote.check_key().await?;
                 return Ok(remote);
             }
-            redirect = redirect.or(answer.redirect);
+            redirects.extend(answer.redirect);
         }
-        Err(remote.http.not_found(redirect))
+        Err(remote.http.not_found(&redirects))
     }
 
     /// SABnzbd has a second key that only adds jobs and is easy to confuse with this one.

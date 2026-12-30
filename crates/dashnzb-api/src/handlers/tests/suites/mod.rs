@@ -1,3 +1,4 @@
+mod arr;
 mod indexer_hardening;
 mod observability;
 mod retry;

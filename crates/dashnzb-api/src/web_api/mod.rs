@@ -1,3 +1,4 @@
+mod arr;
 mod compat;
 mod helpers;
 mod integrations;
@@ -205,6 +206,8 @@ pub(crate) async fn dispatch_web_api(
         }
         "migrate_preview" => migrate::handle_migrate_preview(engine, &params, uploaded).await,
         "migrate_apply" => migrate::handle_migrate_apply(engine, &params, uploaded).await,
+        "arr_check" => arr::handle_arr_check(engine, &params).await,
+        "arr_connect" => arr::handle_arr_connect(engine, &params).await,
         _ => return None,
     };
     Some(res)

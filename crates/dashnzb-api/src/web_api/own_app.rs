@@ -34,8 +34,8 @@ pub(super) struct OwnApp {
 pub(super) struct Answer {
     pub(super) status: StatusCode,
     pub(super) body: Vec<u8>,
-    /// The other origin that a redirect leads to.
-    pub(super) redirect: Option<String>,
+    /// Where a redirect leads to. It is not followed.
+    pub(super) redirect: Option<Url>,
 }
 
 impl OwnApp {
@@ -104,7 +104,7 @@ impl OwnApp {
         let redirect = response
             .headers()
             .get(reqwest::header::LOCATION)
-            .and_then(|location| other_origin(response.url(), location.to_str().ok()?));
+            .and_then(|location| response.url().join(location.to_str().ok()?).ok());
         let status = response.status();
         let body = read_bounded_response_bytes(&mut response, max_bytes, &origin, &origin)
             .await
@@ -131,11 +131,15 @@ impl OwnApp {
         failure(format!("Cannot read the answer of {}", self.name))
     }
 
-    /// No endpoint answered as the program does. `redirect` is where one of them led to.
-    pub(super) fn not_found(&self, redirect: Option<String>) -> Failure {
+    /// No endpoint answered as the program does. `redirects` is where they led to.
+    pub(super) fn not_found(&self, redirects: &[Url]) -> Failure {
         let origin = self.origin();
-        failure(match redirect {
+        let elsewhere = redirects.iter().find(|target| {
+            matches!(target.scheme(), "http" | "https") && target.origin() != self.address.origin()
+        });
+        failure(match elsewhere {
             Some(target) => {
+                let target = target.origin().ascii_serialization();
                 format!("{origin} redirects to {target}. Enter that address instead")
             }
             None => format!("{} was not found at {origin}", self.name),
@@ -207,13 +211,6 @@ fn endpoints(address: &Url, endpoint: &str, usual_base: Option<&str>) -> Vec<Url
             url
         })
         .collect()
-}
-
-/// The origin a redirect leads to when it is another one.
-fn other_origin(from: &Url, location: &str) -> Option<String> {
-    let target = from.join(location).ok()?;
-    (matches!(target.scheme(), "http" | "https") && target.origin() != from.origin())
-        .then(|| target.origin().ascii_serialization())
 }
 
 #[cfg(test)]

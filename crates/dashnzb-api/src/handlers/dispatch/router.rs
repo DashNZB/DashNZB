@@ -238,6 +238,8 @@ pub(super) async fn dispatch_api(
                     | "nntp_benchmark"
                     | "migrate_preview"
                     | "migrate_apply"
+                    | "arr_check"
+                    | "arr_connect"
                     | "preflight_https"
                     | "set_https"
                     | "reload_https"
@@ -262,6 +264,8 @@ pub(super) async fn dispatch_api(
                 "Queue changes require HTTP POST"
             } else if mode.starts_with("migrate_") {
                 "Migration endpoints require HTTP POST"
+            } else if mode.starts_with("arr_") {
+                "Connecting Sonarr or Radarr requires HTTP POST"
             } else {
                 "HTTPS settings require HTTP POST"
             },

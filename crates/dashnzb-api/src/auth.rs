@@ -4,7 +4,7 @@ use dashnzb_core::config::{Config, InetExposure};
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 
-fn same_host(a: &str, b: &str) -> bool {
+pub(crate) fn same_host(a: &str, b: &str) -> bool {
     fn normalize(s: &str) -> &str {
         let s = s.trim();
         s.strip_prefix('[')
@@ -423,6 +423,8 @@ pub fn is_config_write_mode(mode: &str) -> bool {
             | "sqlite_maintenance"
             | "migrate_preview"
             | "migrate_apply"
+            | "arr_check"
+            | "arr_connect"
     )
 }
 

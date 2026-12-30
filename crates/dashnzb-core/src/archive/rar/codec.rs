@@ -179,7 +179,7 @@ fn apply_rar5_filter_with_scratch(
                 };
                 let Some(index) = hit else { break };
                 cur += index + 1;
-                let cur_pos = file_offset.wrapping_add(cur) as i32;
+                let cur_pos = (file_offset.wrapping_add(cur) % file_size as usize) as i32;
                 let addr = i32::from_le_bytes(buf[cur..cur + 4].try_into().unwrap());
                 let new_addr = if addr < 0 {
                     if addr.wrapping_add(cur_pos) >= 0 {

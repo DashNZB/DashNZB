@@ -15,6 +15,11 @@ change configuration or API behaviour; such changes are listed under
   the Newznab parameters `t`, `cat`, `season`, `ep` and the ID fields.
 - Browsers can add DashNZB as a search engine through `/opensearch.xml`.
 
+### Fixed
+
+- Unpacking RAR5 archives that contain large program files (over 16 MiB) no
+  longer fails with a checksum error.
+
 ## [0.1.0]
 
 First public release.

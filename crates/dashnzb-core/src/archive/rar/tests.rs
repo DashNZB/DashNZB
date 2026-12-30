@@ -173,6 +173,32 @@ fn delta_and_arm_filters_match_scalar_across_boundaries() {
 }
 
 #[test]
+fn x86_filter_positions_wrap_at_16_mib() {
+    const WRAP: i32 = 0x0100_0000;
+    // The operand of an instruction at 16 MiB + 0x10 has the wrapped position 0x11.
+    let start = WRAP as usize + 0x10;
+    for (filter_type, opcode) in [(1, 0xe8), (2, 0xe8), (2, 0xe9)] {
+        for (packed, want) in [
+            (0x2000, 0x2000 - 0x11),
+            (-0x10, WRAP - 0x10),
+            (-0x20, -0x20),
+            (WRAP, WRAP),
+        ] {
+            let mut code = vec![opcode];
+            code.extend_from_slice(&i32::to_le_bytes(packed));
+            let f = Rar5Filter {
+                block_start: 0,
+                block_length: code.len(),
+                filter_type,
+                channels: 1,
+            };
+            apply_rar5_filter(&mut code, &f, start);
+            assert_eq!(code[1..], i32::to_le_bytes(want), "{packed:#x}");
+        }
+    }
+}
+
+#[test]
 fn test_rar5_compressed_and_aes256_pbkdf2_multivolume_roundtrip() {
     let dir = tempdir().unwrap();
     let payload =

@@ -27,7 +27,7 @@ class WorkflowRules(unittest.TestCase):
             with self.subTest(workflow=path.name):
                 self.assertNotRegex(
                     path.read_text(encoding="utf-8"),
-                    r"rust:alpine|cargo \+|rustup (?:default|update)|toolchain install \S",
+                    r"rust:\w|cargo \+|rustup (?:default|update)|toolchain install \S",
                 )
 
     def test_third_party_actions_are_pinned_to_a_commit(self):

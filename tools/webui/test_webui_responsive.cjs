@@ -1232,6 +1232,24 @@ test("proxy editors split pasted credentials and never forward masked passwords"
   }
 });
 
+test("scripts keep the actions for adding NZBs, searching and managing servers", () => {
+  const actions = {
+    "views-main.js": ["addfile", "addurl", "search_indexers", "move_nzf_bulk"],
+    "views-config.js": ["set_server", "set_category"],
+  };
+  for (const [file, modes] of Object.entries(actions)) {
+    const source = readUi(file);
+    for (const mode of modes) assert.match(source, new RegExp(`mode=${mode}\\b`), `${file}: ${mode}`);
+  }
+  // The page defines these elements and the script fills or handles them.
+  const html = readUi("index.html");
+  const main = readUi("views-main.js");
+  for (const id of ["stat-speed", "stat-eta", "btn-speedlimit"]) {
+    assert.ok(html.includes(`id="${id}"`), `index.html: ${id}`);
+    assert.ok(main.includes(`getElementById("${id}")`), `views-main.js: ${id}`);
+  }
+});
+
 test("banner diagnostics and selection counts use the banner foreground in every theme", () => {
   const css = stripCssComments(readUi("styles.css"));
   assert.match(css, /\.banner :is\(strong, \.muted\),\s*\.banner details\.disclosure > summary\s*\{\s*color: inherit;/);

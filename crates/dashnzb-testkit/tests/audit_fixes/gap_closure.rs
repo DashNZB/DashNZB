@@ -632,39 +632,6 @@ async fn test_webui_live_management_and_full_migration() {
         .await;
     let api = h.spawn_api("ui_secret").await;
 
-    let mut html = api.get_path("/").await.text().await.unwrap();
-    // Controls live in external, versioned bundles. Inspect what the page
-    // actually loads rather than expecting script strings in the HTML.
-    for asset in ["views-main.js", "views-config.js"] {
-        let prefix = format!("/ui/js/{asset}?v=");
-        let url = html.split('"').find(|s| s.starts_with(&prefix)).unwrap();
-        let script = api
-            .get_path(url)
-            .await
-            .error_for_status()
-            .unwrap()
-            .text()
-            .await
-            .unwrap();
-        html.push_str(&script);
-    }
-    for needle in [
-        "mode=addfile",
-        "mode=addurl",
-        "mode=search_indexers",
-        "mode=set_server",
-        "mode=set_category",
-        "mode=move_nzf_bulk",
-        "speedlimit",
-        "stat-speed",
-        "stat-eta",
-    ] {
-        assert!(
-            html.contains(needle),
-            "Web UI missing expected control '{needle}'"
-        );
-    }
-
     assert_eq!(
         api.get_json(
             "mode=set_server&name=new_prov&host=news.example.test&port=563&connections=12&ssl=1&ssl_verify=3&expire_date=2027-06-01"

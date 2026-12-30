@@ -38,11 +38,11 @@ non-root user with Docker access. If port 8080 is busy, change the host port in
 ```sh
 docker build -t dashnzb:local .
 mkdir -p "$HOME/dashnzb-docker"
-docker run -d --name dashnzb \\
-  -p 127.0.0.1:8080:8080 \\
-  -e PUID="$(id -u)" -e PGID="$(id -g)" \\
-  -v "$HOME/dashnzb-docker:/data" \\
-  --restart unless-stopped \\
+docker run -d --name dashnzb \
+  -p 127.0.0.1:8080:8080 \
+  -e PUID="$(id -u)" -e PGID="$(id -g)" \
+  -v "$HOME/dashnzb-docker:/data" \
+  --restart unless-stopped \
   dashnzb:local
 docker logs dashnzb
 ```

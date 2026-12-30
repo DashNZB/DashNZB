@@ -24,6 +24,8 @@ class ReleaseDocs(unittest.TestCase):
                     fenced = not fenced
                     continue
                 if fenced:
+                    # A doubled backslash ends a shell command instead of continuing it.
+                    self.assertFalse(line.endswith("\\\\"), where)
                     continue
                 if heading := re.match(r"^#{1,6} (.+)", line):
                     slug = re.sub(r"[^\w -]", "", heading[1].lower()).replace(" ", "-")

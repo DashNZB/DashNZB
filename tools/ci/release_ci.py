@@ -7,6 +7,8 @@ import time
 
 # A successful run may only have checked documentation. New or renamed checks
 # must match ci.yml here before releases can reuse them.
+# "Docker static checks" and "Workflow lint" only run when their files change.
+# Releases build and start the image themselves, and the daily run repeats both.
 REQUIRED = {
     "Rust fmt, clippy and architecture",
     "Rust unit and integration tests",
@@ -14,6 +16,7 @@ REQUIRED = {
     "Anneal tail hedge verification",
     "Linux musl check (x86_64-unknown-linux-musl)",
     "Linux musl check (aarch64-unknown-linux-musl)",
+    "Windows workspace check",
     "WebUI tests",
 }
 

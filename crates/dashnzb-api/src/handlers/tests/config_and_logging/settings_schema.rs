@@ -106,6 +106,38 @@ async fn settings_schema_covers_every_setting_and_saves_what_it_shows() {
 }
 
 #[tokio::test]
+async fn settings_schema_keeps_related_settings_together() {
+    let api = TestApiHarness::new(false).await;
+    let schema = api.get_json("mode=settings_schema").await;
+    let groups: Vec<Vec<String>> = schema["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["groups"].as_array().unwrap())
+        .map(|g| {
+            let fields = g["fields"].as_array().unwrap().iter();
+            fields
+                .map(|f| f["key"].as_str().unwrap().to_owned())
+                .collect()
+        })
+        .collect();
+    let related: &[&[&str]] = &[&[
+        "pause_on_post_processing",
+        "pause_on_repair",
+        "pause_on_unpack",
+        "pause_on_script",
+    ]];
+    for keys in related {
+        assert!(
+            groups
+                .iter()
+                .any(|g| g.windows(keys.len()).any(|w| w == *keys)),
+            "{keys:?} are apart: {groups:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn settings_schema_hides_local_only_settings_from_remote_callers() {
     use crate::handlers::config::handle_settings_schema;
     let api = TestApiHarness::new(false).await;

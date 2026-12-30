@@ -1137,6 +1137,9 @@ label.check {
   overflow-wrap: break-word;
   cursor: pointer;
 }
+label.check:has(> input:disabled) { color: var(--muted); cursor: not-allowed; }
+/* Start under the label of the switch above: 16px box + .5rem gap. */
+.subcheck { margin-inline-start: 1.5rem; }
 
 input:is(:not([type]), [type=""]),
 input[type="text"],

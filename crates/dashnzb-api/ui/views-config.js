@@ -70,7 +70,7 @@
 
   const {
     timingNote, settingTiming, hasTiming,
-    bindClientKeys, queueChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, bindConfigValidation, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch, settingTitle, withoutPlaced,
+    bindClientKeys, queueChecks, bindCoveredChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, bindConfigValidation, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch, settingTitle, withoutPlaced,
   } = window.NZB_CONFIG_FIELDS(section => {
     creatingSection = section;
     invalidateAndRender();
@@ -879,9 +879,10 @@
   function renderSwitches(host, cfg, lockBanner) {
     const m = cfg.misc || {};
     const scripts = APP.state.scripts || ["None"];
-    const checks = rows => rows.map(([id, param, label]) =>
-      uiCheck({ id, param, checked: !!m[param], label: I18N.t(label) })
-    ).join("");
+    const checks = rows => rows.map(([id, param, label, coveredBy]) => {
+      const check = uiCheck({ id, param, checked: !!m[param], label: I18N.t(label) });
+      return coveredBy ? `<div class="subcheck">${check}</div>` : check;
+    }).join("");
 
     const extensions = m.extensions || [];
     host.innerHTML = `
@@ -988,6 +989,7 @@
         if (input.checked) document.getElementById(opposite).checked = false;
       });
     }
+    bindCoveredChecks();
     bindMiscForm("cfg-switches-form", { okMsg: "Switches saved." });
   }
 
@@ -1016,8 +1018,8 @@
       [I18N.t("Download scheduling"), ["max_inflight_articles", "tail_hedging", "tail_hedge_delay_ms"]],
       [I18N.t("Disk and cache"), ["storage_io_profile", "article_cache_limit_bytes", "max_open_file_handles", "hard_linking", "hard_linking_ignore_ext"]],
       [I18N.t("Verification and repair"), ["par2_streaming_verify", "par2_full_md5_verify", "par2_inplace", "par2_threads", "par2_memory_mb", "par2_time_limit_secs"]],
-      [I18N.t("Extraction and post-processing"), ["postproc_strategy", "sequential_postproc", "pause_on_repair", "pause_on_unpack", "max_concurrent_unpack"]],
-      [I18N.t("Script"), ["script_env_prefixes", "script_timeout_secs", "pause_on_script", "postproc_success_scripts", "postproc_failure_scripts", "unrar_bin", "sevenz_bin"]],
+      [I18N.t("Extraction and post-processing"), ["postproc_strategy", "sequential_postproc", "max_concurrent_unpack"]],
+      [I18N.t("Script"), ["script_env_prefixes", "script_timeout_secs", "postproc_success_scripts", "postproc_failure_scripts", "unrar_bin", "sevenz_bin"]],
       [I18N.t("Performance monitoring"), ["download_timeline", "api_logging"]],
     ];
     const grouped = new Set(groups.flatMap(([, keys]) => keys));

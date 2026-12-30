@@ -431,6 +431,16 @@ fn downloads() -> Section {
                     toggle(
                         "pause_on_post_processing",
                         "Pause downloads during post-processing (except Force)",
+                    )
+                    .help("Covers repair, extraction and scripts."),
+                    toggle("pause_on_repair", "Pause normal downloads during PAR2 repair"),
+                    toggle(
+                        "pause_on_unpack",
+                        "Pause normal downloads during post-download extraction",
+                    ),
+                    toggle(
+                        "pause_on_script",
+                        "Pause normal downloads during post-processing scripts",
                     ),
                     toggle(
                         "top_only",
@@ -799,19 +809,13 @@ const ADVANCED_GROUPS: &[(&str, &[&str])] = &[
     ),
     (
         "Extraction and post-processing",
-        &[
-            "postproc_strategy",
-            "pause_on_repair",
-            "pause_on_unpack",
-            "max_concurrent_unpack",
-        ],
+        &["postproc_strategy", "max_concurrent_unpack"],
     ),
     (
         "Scripts",
         &[
             "script_env_prefixes",
             "script_timeout_secs",
-            "pause_on_script",
             "postproc_success_scripts",
             "postproc_failure_scripts",
             "unrar_bin",

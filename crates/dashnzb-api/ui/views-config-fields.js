@@ -161,12 +161,16 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
   }
 
   // Only static metadata goes into the index. Never read settings, form values or saved names.
+  // The fourth entry names the switch that already covers this one.
   const queueChecks = [
     ["sw-directwrite", "direct_write", "Direct Write (write decoded segments straight to disk)"],
     ["sw-direct_decode", "direct_decode", "Write each segment immediately with Direct Write"],
     ["sw-directunpack", "direct_unpack", "Direct Unpack (extract RAR volumes while downloading)"],
     ["sw-preserve_paused_state", "preserve_paused_state", "Remember pause state across restarts"],
     ["sw-pause_on_post_processing", "pause_on_post_processing", "Pause downloads during post-processing (except Force)"],
+    ["sw-pause_on_repair", "pause_on_repair", "Pause normal downloads during PAR2 repair", "sw-pause_on_post_processing"],
+    ["sw-pause_on_unpack", "pause_on_unpack", "Pause normal downloads during post-download extraction", "sw-pause_on_post_processing"],
+    ["sw-pause_on_script", "pause_on_script", "Pause normal downloads during post-processing scripts", "sw-pause_on_post_processing"],
     ["sw-queue_complete_pers", "queue_complete_pers", "Keep the queue completion script for future runs"],
     ["sw-start_paused", "start_paused", "Pause downloads on startup"],
     ["sw-precheck", "pre_check", "Check availability before download (warn only if automatic abort is off)"],
@@ -181,6 +185,15 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
     ["sw-ipv6_servers", "ipv6_servers", "Allow IPv6 for automatic NNTP connections"],
     ["sw-disconn", "disconnect_on_empty_queue", "Close idle NNTP connections when the queue is empty"],
   ];
+  function bindCoveredChecks() {
+    for (const [id, , , coveredBy] of queueChecks) {
+      if (!coveredBy) continue;
+      const covering = document.getElementById(coveredBy);
+      const update = () => { document.getElementById(id).disabled = covering.checked; };
+      covering.addEventListener("change", update);
+      update();
+    }
+  }
   const ppChecks = [
     ["sw-flat", "flat_unpack", "Ignore subfolders when unpacking"],
     ["sw-ignore_unrar_dates", "ignore_unrar_dates", "Use extraction time instead of original RAR timestamps"],
@@ -929,5 +942,5 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
 
   }
 
-  return { bindConfigValidation, timingNote, settingTiming, hasTiming, bindClientKeys, queueChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch, settingTitle, withoutPlaced };
+  return { bindConfigValidation, timingNote, settingTiming, hasTiming, bindClientKeys, queueChecks, bindCoveredChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch, settingTitle, withoutPlaced };
 };

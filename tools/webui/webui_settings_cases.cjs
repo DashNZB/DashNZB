@@ -63,9 +63,10 @@ test("legacy sequential mode resolves to the visible strategy only once", () => 
 
 test("a setting that another page edits is found there and not in Special", () => {
   const { findSettings } = setup();
-  const meta = ["quick_check_ext_ignore", "watch_dir_scan_secs", "allowed_root_dirs", "adaptive_pipeline"].map(key => ({ key }));
+  const pauseStages = ["pause_on_repair", "pause_on_unpack", "pause_on_script"];
+  const meta = [...pauseStages, "quick_check_ext_ignore", "watch_dir_scan_secs", "allowed_root_dirs", "adaptive_pipeline"].map(key => ({ key }));
   const sections = key => Array.from(findSettings(key, meta), item => item.section);
-  assert.deepEqual(sections("quick_check_ext_ignore"), ["switches"]);
+  for (const key of [...pauseStages, "quick_check_ext_ignore"]) assert.deepEqual(sections(key), ["switches"], key);
   assert.deepEqual(sections("watch_dir_scan_secs"), ["folders"]);
   assert.deepEqual(sections("allowed_root_dirs"), ["folders"]);
   // A server overrides the general value, so both places stay.

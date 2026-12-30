@@ -151,8 +151,13 @@ test("switches validate retention and save all fields in one request", async () 
   const input = { value: "all", setCustomValidity(msg) { this.error = msg; }, addEventListener(_, fn) { this.update = fn; } };
   const form = { addEventListener(_, fn) { this.submit = fn; } };
   const preview = {};
-  const toggle = () => ({ checked: true, addEventListener(_, fn) { this.update = fn; } });
+  const toggle = () => {
+    const listeners = [];
+    return { checked: true, addEventListener(_, fn) { listeners.push(fn); }, update() { listeners.forEach(fn => fn()); } };
+  };
+  const pauseStages = ["sw-pause_on_repair", "sw-pause_on_unpack", "sw-pause_on_script"];
   const elements = { "sw-repsp": toggle(), "sw-replace_underscores": toggle(),
+    "sw-pause_on_post_processing": toggle(), ...Object.fromEntries(pauseStages.map(id => [id, toggle()])),
     "panel-config": {}, "config-content": { querySelectorAll: () => [] }, "sw-hret": input,
     "sw-hret-preview": preview, "cfg-switches-form": form };
   const field = ({ param, value, selected, checked }) => {
@@ -179,9 +184,19 @@ test("switches validate retention and save all fields in one request", async () 
   scope.window.NZB_VIEWS_CONFIG.renderConfig();
   elements["sw-replace_underscores"].update();
   assert.equal(elements["sw-repsp"].checked, false);
+  // The switch for all of post-processing covers its stages, whose own values stay.
+  const pauseAll = elements["sw-pause_on_post_processing"];
+  for (const on of [true, false, true]) {
+    if (pauseAll.checked !== on) {
+      pauseAll.checked = on;
+      pauseAll.update();
+    }
+    for (const id of pauseStages) assert.deepEqual([elements[id].disabled, elements[id].checked], [on, true], id);
+  }
   for (const key of ["start_paused", "enable_all_par", "new_nzb_on_failure", "replace_underscores", "rss_filenames", "size_limit", "max_url_retries",
     "direct_decode", "backup_for_duplicates", "warn_dupl_jobs", "dupes_propercheck", "queue_complete_pers",
-    "auto_sort", "quota_day", "req_completion_rate", "fast_fail", "pause_on_post_processing", "preserve_paused_state",
+    "auto_sort", "quota_day", "req_completion_rate", "fast_fail", "pause_on_post_processing",
+    "pause_on_repair", "pause_on_unpack", "pause_on_script", "preserve_paused_state",
     "extension_allowlist", "rss_odd_titles", "par2_file_threads", "direct_unpack_threads", "enable_filejoin",
     "enable_tsjoin", "enable_par_cleanup", "process_unpacked_par2", "enable_7zip", "enable_tar", "enable_unrar",
     "max_foldername_length", "ext_rename_ignore", "enable_season_sorting", "ignore_unrar_dates",

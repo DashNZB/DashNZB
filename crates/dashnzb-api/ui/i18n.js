@@ -345,7 +345,6 @@
     "TLS handshake failed: {error}",
     // Errors from settings, backups, sign-in and uploads
     "Too many failed login attempts; retry after {seconds}s",
-    "NNTP HTTP CONNECT requires a valid http:// proxy URL: {error}",
     "Could not stage the uploaded configuration: {error}",
     "INI payload exceeds maximum size of {bytes} bytes",
     "File upload exceeds maximum size of {bytes} bytes",

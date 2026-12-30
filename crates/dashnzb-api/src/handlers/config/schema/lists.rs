@@ -540,17 +540,8 @@ fn proxy(cfg: &Config) -> List {
         field("global_proxy", Kind::Text, "Proxy URL")
             .help("socks5://, socks5h://, http:// or https://")
             .example("socks5h://127.0.0.1:1080"),
-        field("no_proxy", Kind::List, "Connect directly to")
+        field("no_proxy", Kind::List, "Bypass for other HTTP requests")
             .example("localhost, 127.0.0.1, .internal"),
-        choice(
-            "nntp_over_http_connect",
-            "News servers through an HTTP proxy",
-            &[
-                ("auto", "When an http:// proxy is set"),
-                ("enabled", "Always (HTTP CONNECT)"),
-                ("disabled", "Never: connect directly unless SOCKS5 is set"),
-            ],
-        ),
     ];
     let item = Item::new("proxy", "Proxy", "")
         .set(
@@ -559,8 +550,7 @@ fn proxy(cfg: &Config) -> List {
                 .map(redact_url_secrets)
                 .unwrap_or_default(),
         )
-        .set("no_proxy", p.no_proxy.join(", "))
-        .set("nntp_over_http_connect", p.nntp_over_http_connect.as_str());
+        .set("no_proxy", p.no_proxy.join(", "));
     List {
         id: "proxy",
         title: "Proxy",
@@ -627,7 +617,7 @@ fn named_proxies(cfg: &Config) -> List {
     let fields = vec![
         field("proxy_name", Kind::Text, "Name").required(),
         field("proxy_url", Kind::Text, "Proxy URL")
-            .help("socks5://, socks5h:// or http://")
+            .help("socks5://, socks5h://, http:// or https://")
             .required(),
     ];
     let items = cfg

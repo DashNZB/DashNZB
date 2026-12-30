@@ -101,7 +101,7 @@ use dashnzb_nntp::pool::{
     RequiredServerFailure, StreamControl, TemporaryProviderUnavailable,
 };
 use dashnzb_nntp::protocol::NntpError;
-use dashnzb_nntp::proxy::is_no_proxy;
+
 use futures::stream::{FuturesUnordered, StreamExt};
 use jiff::tz::Offset;
 use jiff::Timestamp;

@@ -2,7 +2,7 @@ use crate::protocol::{
     map_io_error, NntpError, NntpResult, NntpStreamReader, StatusLine, DEFAULT_READ_BUF_CAPACITY,
     TLS_READ_BUF_CAPACITY,
 };
-use crate::proxy::{connect_tcp_with_proxy, has_http_scheme_prefix, is_no_proxy};
+use crate::proxy::{connect_tcp_with_proxy, has_http_scheme_prefix};
 use dashnzb_core::config::{redact_urls_in_text, ProxyConfig, ServerConfig, TlsVerifyLevel};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
@@ -21,12 +21,13 @@ use tokio_rustls::TlsConnector;
 const TLS_TCP_READ_BUF_CAPACITY: usize = 256 * 1024;
 
 /// Unified TCP or TLS stream for NNTP.
-pub enum NntpTransport {
-    Plain(TcpStream),
-    Tls(Box<TlsStream<BufReader<TcpStream>>>),
+#[derive(Debug)]
+pub enum NntpTransport<S = TcpStream> {
+    Plain(S),
+    Tls(Box<TlsStream<BufReader<S>>>),
 }
 
-impl AsyncRead for NntpTransport {
+impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for NntpTransport<S> {
     fn poll_read(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -39,7 +40,7 @@ impl AsyncRead for NntpTransport {
     }
 }
 
-impl AsyncWrite for NntpTransport {
+impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for NntpTransport<S> {
     fn poll_write(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -68,7 +69,7 @@ impl AsyncWrite for NntpTransport {
 
 /// Single authenticated NNTP connection supporting sliding-window pipelined `BODY` commands.
 pub struct NntpConnection {
-    transport: NntpTransport,
+    transport: NntpTransport<NntpTransport>,
     reader: NntpStreamReader,
     write_buf: Vec<u8>,
     timeout: Duration,
@@ -111,7 +112,7 @@ impl NntpConnection {
             .nntp_override(server)
             .map_err(|err| NntpError::Proxy(err.into()))?;
         let proxy = override_route.as_ref().unwrap_or(proxy);
-        let proxy_mode = proxy_mode_for(&server.host, proxy);
+        let proxy_mode = proxy_mode_for(proxy);
         let warn_fail = |reason: &dyn std::fmt::Display, msg: &'static str| {
             let safe_reason = redact_urls_in_text(&reason.to_string());
             tracing::warn!(
@@ -131,7 +132,6 @@ impl NntpConnection {
             connect_tcp_with_proxy(&server.host, server.port, server.ip_version, proxy, timeout)
                 .await
                 .inspect_err(|e| warn_fail(e, "NNTP TCP/proxy connect failed"))?;
-        let _ = tcp.set_nodelay(true);
 
         let transport = if server.ssl {
             let tls_cfg = match tls_config {
@@ -573,17 +573,15 @@ impl NntpConnection {
     }
 }
 
-pub(crate) fn proxy_mode_for(target_host: &str, proxy: &ProxyConfig) -> &'static str {
-    if !is_no_proxy(target_host, &proxy.no_proxy) {
-        if let Some(ref socks_url) = proxy.socks5_url {
-            let trimmed = socks_url.trim();
-            if !trimmed.is_empty() && !has_http_scheme_prefix(trimmed) {
-                return "socks5";
-            }
+pub(crate) fn proxy_mode_for(proxy: &ProxyConfig) -> &'static str {
+    if let Some(ref socks_url) = proxy.socks5_url {
+        let trimmed = socks_url.trim();
+        if !trimmed.is_empty() && !has_http_scheme_prefix(trimmed) {
+            return "socks5";
         }
-        if proxy.nntp_http_connect_proxy().is_some() {
-            return "http_connect";
-        }
+    }
+    if proxy.nntp_http_connect_proxy().is_some() {
+        return "http_connect";
     }
     "direct"
 }

@@ -739,8 +739,7 @@ async fn exhausted_proxy_setup_reports_transport_instead_of_missing_articles() {
     let h = EngineTestHarness::builder()
         .no_primary_server()
         .configure(|cfg| {
-            cfg.proxy.nntp_over_http_connect = dashnzb_core::config::NntpHttpConnectMode::Enabled;
-            cfg.proxy.https_proxy = Some("https://127.0.0.1:12345".into());
+            cfg.proxy.https_proxy = Some("ftp://127.0.0.1:12345".into());
             cfg.proxy.no_proxy.clear();
             cfg.servers.push(named_server_cfg("local", 119, 1, 0));
         })
@@ -779,7 +778,6 @@ async fn proxy_auth_challenge_keeps_articles_retryable_until_settings_change() {
         .articles(fixture.articles.clone())
         .connections(1)
         .configure(move |cfg| {
-            cfg.proxy.nntp_over_http_connect = dashnzb_core::config::NntpHttpConnectMode::Enabled;
             cfg.proxy.http_proxy = Some(proxy_url);
             cfg.proxy.no_proxy.clear();
         })
@@ -793,9 +791,9 @@ async fn proxy_auth_challenge_keeps_articles_retryable_until_settings_change() {
     assert!(h.engine.is_global_paused());
     assert_eq!(job.status, JobStatus::Queued);
     assert!(job.fail_message.contains("407"), "{}", job.fail_message);
-    h.engine.update_config(|cfg| {
-        cfg.proxy.nntp_over_http_connect = dashnzb_core::config::NntpHttpConnectMode::Disabled;
-    });
+    let mut server = h.engine.config_snapshot().servers[0].clone();
+    server.use_proxy = false;
+    h.engine.upsert_server(server);
     h.engine.resume_global().await;
     h.run_until_idle().await;
     assert_eq!(h.job(id).status, JobStatus::Completed);

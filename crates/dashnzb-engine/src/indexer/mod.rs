@@ -1303,13 +1303,7 @@ async fn fetch_indexer_xml_scheduled(
     } else {
         pre_send_check
     };
-    let direct_proxy;
-    let effective_proxy = if idx.use_proxy {
-        &cfg.proxy
-    } else {
-        direct_proxy = cfg.proxy.direct_http();
-        &direct_proxy
-    };
+    let effective_proxy = &*cfg.proxy.for_indexer(idx.use_proxy);
     if let Some(t) = trace.as_deref_mut() {
         t.stage = TestStage::Request;
         t.connection = Some(diagnostics::Connection::new(&url, effective_proxy));

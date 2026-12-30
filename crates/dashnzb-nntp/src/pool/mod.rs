@@ -1235,7 +1235,7 @@ impl ProviderPool {
                 let proxy_mode = if srv_cfg.use_proxy && !srv_cfg.proxy_name.is_empty() {
                     "named"
                 } else if srv_cfg.use_proxy {
-                    crate::client::proxy_mode_for(&srv_cfg.host, &proxy_cfg)
+                    crate::client::proxy_mode_for(&proxy_cfg)
                 } else {
                     "direct"
                 };

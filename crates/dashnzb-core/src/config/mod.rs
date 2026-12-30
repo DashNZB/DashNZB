@@ -15,7 +15,7 @@ pub use indexer_policy::{
 };
 pub use proxy::{
     has_http_scheme_prefix, validate_http_proxy_url, validate_nntp_http_connect_proxy_url,
-    validate_socks5_proxy_url, NntpHttpConnectMode, NntpHttpConnectResolution, ProxyConfig,
+    validate_socks5_proxy_url, ProxyConfig,
 };
 pub use secrets::{
     collect_config_secret_refs, collect_config_secrets, collect_url_secret_values,
@@ -1402,14 +1402,26 @@ impl Config {
             article_read_kib: self.article_read_kib.min(1024) as usize,
             nntp_ipv4_only: !self.ipv6_servers,
             outgoing_nntp_ip: self.outgoing_nntp_ip.trim().to_owned(),
-            // HTTPS trust anchors do not affect NNTP sockets or CONNECT tunnels.
-            https_ca_pem: String::new(),
+            https_ca_pem: if self
+                .proxy
+                .named_proxies
+                .values()
+                .map(String::as_str)
+                .chain(self.proxy.nntp_http_connect_proxy())
+                .any(|url| {
+                    url.trim()
+                        .get(..8)
+                        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
+                }) {
+                self.proxy.https_ca_pem.clone()
+            } else {
+                String::new()
+            },
             named_proxies: self.proxy.named_proxies.clone(),
             socks5_url: self.proxy.socks5_url.clone(),
             http_proxy: self.proxy.http_proxy.clone(),
             https_proxy: self.proxy.https_proxy.clone(),
-            no_proxy: self.proxy.no_proxy.clone(),
-            nntp_over_http_connect: self.proxy.nntp_over_http_connect,
+            no_proxy: Vec::new(),
         }
     }
 

@@ -242,7 +242,6 @@ async fn settings_schema_lists_show_every_item_and_save_it_unchanged() {
                     "socks5h://user:proxy-pass-9912@127.0.0.1:1080",
                 ),
                 ("no_proxy", "localhost,.internal"),
-                ("nntp_over_http_connect", "disabled"),
             ],
         ),
         (

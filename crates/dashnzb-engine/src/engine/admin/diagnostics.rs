@@ -745,16 +745,15 @@ impl NzbEngine {
             .and_then(Option::as_ref)
             .unwrap_or(&cfg.proxy);
         let direct = first.is_some_and(|s| !s.use_proxy);
-        let nntp_bypassed = !nntp_host.is_empty() && is_no_proxy(nntp_host, &proxy.no_proxy);
         let nntp_route = if let Err(reason) = &route {
             serde_json::json!({"target":format!("{nntp_host}:{nntp_port}"),"mode":"error","proxy_url":null,"bypassed":false,"reason":reason})
-        } else if direct || nntp_bypassed {
+        } else if direct {
             serde_json::json!({
                 "target": format!("{nntp_host}:{nntp_port}"),
                 "mode": "direct",
                 "proxy_url": serde_json::Value::Null,
                 "bypassed": true,
-                "reason": if direct {"Proxy disabled for this server"}else{"Matched configured no_proxy bypass rule"}
+                "reason": "Proxy disabled for this server"
             })
         } else if let Some(socks) = proxy
             .socks5_url
@@ -778,87 +777,46 @@ impl NzbEngine {
                     "reason": err
                 }),
             }
+        } else if let Some(pu) = proxy.nntp_http_connect_proxy() {
+            let (mode, reason) =
+                match dashnzb_core::config::validate_nntp_http_connect_proxy_url(pu) {
+                    Ok(_) => (
+                        "http_connect",
+                        "HTTP tunnel through the configured proxy".to_owned(),
+                    ),
+                    Err(err) => ("error", err),
+                };
+            serde_json::json!({"target":format!("{nntp_host}:{nntp_port}"),"mode":mode,"proxy_url":redact_url_secrets(pu),"bypassed":false,"reason":reason})
         } else {
-            use dashnzb_core::config::{
-                validate_nntp_http_connect_proxy_url, NntpHttpConnectMode,
-                NntpHttpConnectResolution,
-            };
-            match proxy.resolve_nntp_http_connect() {
-                NntpHttpConnectResolution::UseProxy(pu) => {
-                    match validate_nntp_http_connect_proxy_url(pu) {
-                        Ok(_) => {
-                            let reason = match proxy.nntp_over_http_connect {
-                                NntpHttpConnectMode::Auto => {
-                                    "Auto mode: routing NNTP over configured http:// proxy via HTTP CONNECT"
-                                }
-                                NntpHttpConnectMode::Enabled => {
-                                    "nntp_over_http_connect enabled via http:// proxy"
-                                }
-                                NntpHttpConnectMode::Disabled => unreachable!(),
-                            };
-                            serde_json::json!({
-                                "target": format!("{nntp_host}:{nntp_port}"),
-                                "mode": "http_connect",
-                                "proxy_url": redact_url_secrets(pu),
-                                "bypassed": false,
-                                "reason": reason
-                            })
-                        }
-                        Err(err) => serde_json::json!({
-                            "target": format!("{nntp_host}:{nntp_port}"),
-                            "mode": "error",
-                            "proxy_url": redact_url_secrets(pu),
-                            "bypassed": false,
-                            "reason": format!("Invalid NNTP HTTP CONNECT proxy URL: {err}")
-                        }),
-                    }
-                }
-                NntpHttpConnectResolution::UnsupportedAutoDirect(pu) => serde_json::json!({
-                    "target": format!("{nntp_host}:{nntp_port}"),
-                    "mode": "direct",
-                    "proxy_url": serde_json::Value::Null,
-                    "bypassed": false,
-                    "reason": format!(
-                        "Auto mode: proxy '{}' uses an unsupported scheme for NNTP HTTP CONNECT (only http:// proxy endpoints are supported); using direct NNTP",
-                        redact_url_secrets(pu)
-                    )
-                }),
-                NntpHttpConnectResolution::Direct => {
-                    let reason = match proxy.nntp_over_http_connect {
-                        NntpHttpConnectMode::Disabled => {
-                            "Direct NNTP TCP/TLS (SOCKS5 unset and nntp_over_http_connect disabled)"
-                        }
-                        NntpHttpConnectMode::Auto => {
-                            "Direct NNTP TCP/TLS (no SOCKS5 or HTTP/HTTPS proxy configured)"
-                        }
-                        NntpHttpConnectMode::Enabled => {
-                            "nntp_over_http_connect enabled but no HTTP/HTTPS proxy URL configured"
-                        }
-                    };
-                    serde_json::json!({
-                        "target": format!("{nntp_host}:{nntp_port}"),
-                        "mode": "direct",
-                        "proxy_url": serde_json::Value::Null,
-                        "bypassed": false,
-                        "reason": reason
-                    })
-                }
-            }
+            serde_json::json!({"target":format!("{nntp_host}:{nntp_port}"),"mode":"direct","proxy_url":null,"bypassed":false,"reason":"No proxy configured for this target"})
         };
 
+        let mut indexers = cfg
+            .indexers
+            .iter()
+            .filter(|idx| idx.url.trim_end_matches('/') == target_url.trim_end_matches('/'));
+        let use_proxy = indexers.next().is_none_or(|idx| idx.use_proxy);
+        let indexer_route = if indexers.any(|idx| idx.use_proxy != use_proxy) {
+            serde_json::json!({"mode":"error","reason":"Indexers at this address have different proxy settings"})
+        } else {
+            serde_json::json!(explain_http_proxy_route(
+                &cfg.proxy.for_indexer(use_proxy),
+                target_url
+            ))
+        };
         serde_json::json!({
             "saved_rules": {
                 "socks5_url": cfg.proxy.socks5_url.as_deref().map(redact_url_secrets),
                 "http_proxy": cfg.proxy.http_proxy.as_deref().map(redact_url_secrets),
                 "https_proxy": cfg.proxy.https_proxy.as_deref().map(redact_url_secrets),
                 "no_proxy": cfg.proxy.no_proxy,
-                "nntp_over_http_connect": cfg.proxy.nntp_over_http_connect.as_str(),
+
             },
             "routes": {
                 "nntp": nntp_route,
                 "nzb_fetch": http_route,
                 "rss": http_route,
-                "indexers": http_route,
+                "indexers": indexer_route,
             }
         })
     }

@@ -965,7 +965,6 @@ async fn tunnel_retries_transient_errors_only_within_budget() {
 
         let proxy = ProxyConfig {
             http_proxy: Some(format!("http://{proxy_addr}")),
-            nntp_over_http_connect: dashnzb_core::config::NntpHttpConnectMode::Enabled,
             ..Default::default()
         };
         let pool = ProviderPool::new(

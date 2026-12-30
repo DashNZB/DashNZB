@@ -429,7 +429,6 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
     proxy: [
       ["px-global", "global_proxy socks5 socks5h http https", "Proxy URL"],
       ["px-noproxy", "no_proxy", "Bypass Rules"],
-      ["px-nntp-connect", "nntp_over_http_connect", "NNTP over HTTP CONNECT"],
       ["px-test-url", "target_url", "Target HTTP(S) URL (NZB / RSS / Indexer)"],
       ["px-test-nntp", "nntp_host", "Target NNTP Host"],
       ["px-test-port", "nntp_port", "Target NNTP Port"],

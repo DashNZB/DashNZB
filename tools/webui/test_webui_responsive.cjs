@@ -877,7 +877,7 @@ test("views-config.js renders responsive cards with data-labels across config se
   assert.ok(proxyHtml.includes(win.NZB_I18N.t("Proxy changes apply to new connections and requests. Transfers in progress are unaffected.")));
   assert.doesNotMatch(proxyHtml, /setting-timing|value="https:\/\/indexer\.example\.test|value="news\.example\.test/);
   assert.equal(getEl("btn-px-live-probe").disabled, true);
-  assert.doesNotMatch(proxyHtml, /id="px-(?:http|https|socks5)"/);
+  assert.doesNotMatch(proxyHtml, /id="px-(?:http|https|socks5|nntp-connect)"|nntp_over_http_connect/);
   for (const id of ["px-global", "px-global-test", "px-url-test"]) assert.ok(proxyHtml.includes(`id="${id}"`));
   for (const id of [ "px-noproxy", "px-url"]) {
     const input = proxyHtml.match(new RegExp('<input id="' + id + '"[^>]*>'))[0];

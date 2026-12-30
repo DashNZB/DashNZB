@@ -548,11 +548,7 @@ impl NzbEngine {
                                     })
                                     .map(|idx| idx.use_proxy)
                                     .unwrap_or(true);
-                                if use_proxy {
-                                    cfg_snap.proxy
-                                } else {
-                                    cfg_snap.proxy.direct_http()
-                                }
+                                cfg_snap.proxy.for_indexer(use_proxy).into_owned()
                             }
                             _ => cfg_snap.proxy,
                         };

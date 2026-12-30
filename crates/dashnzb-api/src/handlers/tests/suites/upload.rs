@@ -1600,127 +1600,31 @@ async fn test_set_proxy_atomic_and_test_server_tls_downgrade_guard() {
 }
 
 #[tokio::test]
-async fn set_proxy_validates_only_the_active_nntp_tunnel_before_saving() {
+async fn set_proxy_always_tunnels_nntp_and_preserves_valid_endpoints() {
     let api = TestApiHarness::new(false).await;
-    let https = "https://127.0.0.1:8443";
-    api.post_form_json(
-        "mode=set_proxy",
-        &[("https_proxy", https), ("nntp_over_http_connect", "0")],
-    )
-    .await;
-    for field in [
-        ("nntp_over_http_connect", "1"),
-        ("socks5_url", "socks4://localhost:1080"),
-    ] {
-        let res = api.post_form_resp("mode=set_proxy", &[field]).await;
-        assert_eq!(res.status(), reqwest::StatusCode::BAD_REQUEST);
-        let cfg = api.engine.config_snapshot();
-        assert_eq!(cfg.proxy.https_proxy.as_deref(), Some(https));
-        assert_eq!(
-            cfg.proxy.nntp_over_http_connect,
-            dashnzb_core::config::NntpHttpConnectMode::Disabled
-        );
-        assert!(cfg.proxy.socks5_url.is_none());
+    for url in ["https://127.0.0.1:8443", "http://127.0.0.1:8080"] {
+        let saved = api
+            .post_form_json(
+                "mode=set_proxy",
+                &[("global_proxy", url), ("no_proxy", "*")],
+            )
+            .await;
+        assert_eq!(saved["status"], true);
+        assert!(saved["proxy"].get("nntp_over_http_connect").is_none());
+        let explained = api.get_json("mode=proxy_explain&target_url=https://indexer.example/api&nntp_host=news.example&nntp_port=563").await;
+        let routes = &explained["proxy"]["routes"];
+        assert_eq!(routes["nntp"]["mode"], "http_connect");
+        assert_eq!(routes["nntp"]["proxy_url"], url);
+        assert_ne!(routes["indexers"]["mode"], "direct");
+        assert_eq!(routes["rss"]["mode"], "direct");
     }
-}
-
-#[tokio::test]
-async fn set_proxy_tri_state_defaults_preserves_disabled_and_validates_clear() {
-    use dashnzb_core::config::NntpHttpConnectMode;
-
-    let api = TestApiHarness::new(false).await;
-    let proxy_url = "http://127.0.0.1:8080";
-
-    // 1. Fresh config (Auto): setting http_proxy without nntp_over_http_connect routes NNTP over HTTP CONNECT.
-    let saved = api
-        .post_form_json("mode=set_proxy", &[("http_proxy", proxy_url)])
-        .await;
-    assert_eq!(saved["proxy"]["nntp_over_http_connect"], "auto");
-    let explained = api
-        .get_json("mode=proxy_explain&target_url=https://indexer.example/api&nntp_host=news.example&nntp_port=563")
-        .await;
-    assert_eq!(explained["proxy"]["routes"]["nntp"]["mode"], "http_connect");
-    assert_eq!(explained["proxy"]["routes"]["nntp"]["proxy_url"], proxy_url);
-
-    // 2. Explicit opt-out persists across clearing and re-adding http_proxy via API without override.
-    api.post_form_json("mode=set_proxy", &[("nntp_over_http_connect", "0")])
-        .await;
-    api.post_form_json("mode=set_proxy", &[("clear_http_proxy", "1")])
-        .await;
-    api.post_form_json("mode=set_proxy", &[("http_proxy", "http://127.0.0.1:8081")])
-        .await;
-    assert_eq!(
-        api.engine.config_snapshot().proxy.nntp_over_http_connect,
-        NntpHttpConnectMode::Disabled
-    );
-    let explained_direct = api
-        .get_json("mode=proxy_explain&target_url=https://indexer.example/api&nntp_host=news.example&nntp_port=563")
-        .await;
-    assert_eq!(
-        explained_direct["proxy"]["routes"]["nntp"]["mode"],
-        "direct"
-    );
-
-    // 3. Invalid mode strings are rejected with 400 instead of silently falling back.
     let bad = api
-        .post_form_resp("mode=set_proxy", &[("nntp_over_http_connect", "nope")])
+        .post_form_resp(
+            "mode=set_proxy",
+            &[("socks5_url", "socks4://localhost:1080")],
+        )
         .await;
     assert_eq!(bad.status(), reqwest::StatusCode::BAD_REQUEST);
-    assert_eq!(
-        api.engine.config_snapshot().proxy.nntp_over_http_connect,
-        NntpHttpConnectMode::Disabled
-    );
-
-    // 4. Auto mode accepts an https://-only proxy for HTTP traffic and reports direct NNTP cleanly.
-    api.post_form_json(
-        "mode=set_proxy",
-        &[
-            ("clear_http_proxy", "1"),
-            ("https_proxy", "https://127.0.0.1:8443"),
-            ("nntp_over_http_connect", "auto"),
-        ],
-    )
-    .await;
-    let explained_https = api
-        .get_json("mode=proxy_explain&target_url=https://indexer.example/api&nntp_host=news.example&nntp_port=563")
-        .await;
-    assert_eq!(explained_https["proxy"]["routes"]["nntp"]["mode"], "direct");
-    assert!(explained_https["proxy"]["routes"]["nntp"]["reason"]
-        .as_str()
-        .unwrap_or("")
-        .contains("unsupported scheme"));
-
-    // 5. Enabled mode + SOCKS5 + https:// proxy rejects `clear_socks5=1` with 400 and preserves SOCKS5.
-    api.post_form_json(
-        "mode=set_proxy",
-        &[
-            ("socks5_url", "socks5://127.0.0.1:7777"),
-            ("https_proxy", "https://127.0.0.1:8443"),
-            ("nntp_over_http_connect", "enabled"),
-        ],
-    )
-    .await;
-    let clear_err = api
-        .post_form_resp("mode=set_proxy", &[("clear_socks5", "1")])
-        .await;
-    assert_eq!(clear_err.status(), reqwest::StatusCode::BAD_REQUEST);
-    assert_eq!(
-        api.engine.config_snapshot().proxy.socks5_url.as_deref(),
-        Some("socks5://127.0.0.1:7777")
-    );
-
-    // 6. Typos (e.g. `htp://`) and hostless URLs (`https://`) are rejected with 400 in Auto,
-    //    Disabled, and SOCKS5-priority configs without clobbering existing valid proxy URLs.
-    api.post_form_json(
-        "mode=set_proxy",
-        &[
-            ("clear_socks5", "1"),
-            ("clear_https_proxy", "1"),
-            ("http_proxy", "http://127.0.0.1:8080"),
-            ("nntp_over_http_connect", "auto"),
-        ],
-    )
-    .await;
     for (field, bad_val) in [
         ("http_proxy", "htp://127.0.0.1:8080"),
         ("https_proxy", "https://"),
@@ -1768,7 +1672,6 @@ async fn set_proxy_tri_state_defaults_preserves_disabled_and_validates_clear() {
             c.proxy.socks5_url = None;
             c.proxy.http_proxy = http_p.map(String::from);
             c.proxy.https_proxy = https_p.map(String::from);
-            c.proxy.nntp_over_http_connect = dashnzb_core::config::NntpHttpConnectMode::Auto;
         });
         let explained = api
             .get_json("mode=proxy_explain&target_url=https://indexer.example/api&nntp_host=news.example&nntp_port=563")
@@ -1817,7 +1720,7 @@ async fn set_proxy_tri_state_defaults_preserves_disabled_and_validates_clear() {
         .await;
     assert_eq!(
         explained_http_in_socks["proxy"]["routes"]["nntp"]["mode"],
-        "direct"
+        "http_connect"
     );
 }
 

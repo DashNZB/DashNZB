@@ -995,7 +995,7 @@
     reset();
     button.addEventListener("click", async () => {
       if (busy || !input.value.trim()) return;
-      if (key === "proxy_url" && !/^(socks5h?|http):\/\//i.test(input.value.trim())) {
+      if (key === "proxy_url" && !/^(socks5h?|https?):\/\//i.test(input.value.trim())) {
         CFG.revealError(CFG.markFieldError(input, I18N.t("Invalid address. Example: {example}", { example: "socks5://localhost:1080" })));
         return;
       }
@@ -1027,34 +1027,18 @@
     const testButton = id => `<button type="button" data-aux class="secondary" id="${id}-test">${esc(I18N.t("Test Connection"))}</button>`;
     const endpoint = proxyFields("px-global", "global_proxy", I18N.t("Proxy URL"),
       "socks5:// · socks5h:// · http:// · https://", px.global_proxy);
-    const named = proxyFields("px-url", "proxy_url", I18N.t("NNTP proxy") + " URL", "socks5:// · socks5h:// · http://");
-    const nntpConnectMode =
-      px.nntp_over_http_connect === true ? "enabled"
-      : px.nntp_over_http_connect === false ? "disabled"
-      : (px.nntp_over_http_connect || "auto");
+    const named = proxyFields("px-url", "proxy_url", I18N.t("NNTP proxy") + " URL", "socks5:// · socks5h:// · http:// · https://");
     host.innerHTML = `
       ${lockBanner}
       <div class="card">
         <h2>${esc(I18N.t("Proxy"))}</h2>
         <p class="muted">${esc(I18N.t("Proxy changes apply to new connections and requests. Transfers in progress are unaffected."))}
-          ${esc(I18N.t("In Auto mode NNTP uses HTTP CONNECT with an http:// proxy. If only an https:// proxy is configured, NNTP connects directly."))}
-          ${esc(I18N.t("Targets matching no_proxy connect directly. Saved credentials stay masked until you replace or clear them."))}</p>
+          ${esc(I18N.t("Indexers and NNTP servers use this proxy by default. Individual settings take priority. Bypass rules apply only to other HTTP requests."))}</p>
         <form id="cfg-proxy-form" class="stack">
           ${endpoint.html}
           <div class="grid-2">
             ${uiField({ id: "px-noproxy", param: "no_proxy", trim: true, ...listField(I18N.t("Bypass Rules"), I18N.t("e.g. {example}", { example: "localhost, 127.0.0.1, .internal" })), value: (px.no_proxy || []).join(", ") })}
           </div>
-          ${uiSelect({
-            id: "px-nntp-connect",
-            param: "nntp_over_http_connect",
-            label: I18N.t("NNTP over HTTP CONNECT"),
-            selected: nntpConnectMode,
-            options: [
-              ["auto", I18N.t("Auto (default: use configured http:// proxy)")],
-              ["enabled", I18N.t("Enabled (require HTTP CONNECT when an HTTP/HTTPS proxy is configured)")],
-              ["disabled", I18N.t("Disabled (direct NNTP unless SOCKS5 is set)")],
-            ],
-          })}
           <div id="px-global-result" aria-live="polite"></div>
           <div class="row form-actions">
             ${px.global_proxy ? `<button type="button" data-aux class="secondary caution" id="btn-px-clear">${esc(I18N.t("Clear proxy"))}</button>` : ""}
@@ -1135,11 +1119,6 @@
         return;
       }
       const rt = r.data.proxy.routes;
-      const reasons = new Map([
-        ["Direct NNTP TCP/TLS (SOCKS5 unset and nntp_over_http_connect disabled)", I18N.t("Direct connection without SOCKS5 or HTTP tunneling")],
-        ["nntp_over_http_connect enabled via http:// proxy", I18N.t("HTTP tunnel through the configured proxy")],
-        ["nntp_over_http_connect enabled but no HTTP/HTTPS proxy URL configured", I18N.t("HTTP tunneling enabled without a proxy URL")],
-      ]);
       out.innerHTML = uiTable({
         headers: [I18N.t("Subsystem"), I18N.t("Effective Mode"), I18N.t("Proxy"), I18N.t("Reason")],
         rows: [
@@ -1149,7 +1128,7 @@
           [I18N.t("Indexers"), rt.indexers],
         ].map(
           ([label, info]) =>
-            `<tr><td data-label="${esc(I18N.t("Subsystem"))}" class="col-job"><strong>${esc(label)}</strong></td><td data-label="${esc(I18N.t("Effective Mode"))}"><span class="pill ${info.mode === "error" ? "danger" : info.mode === "direct" ? "" : "info"}">${esc(modes.get(info.mode) || info.mode)}</span></td><td data-label="${esc(I18N.t("Proxy"))}" class="mono">${esc(info.proxy_url || "—")}</td><td data-label="${esc(I18N.t("Reason"))}">${esc(reasons.get(info.reason) || I18N.message(info.reason))}</td></tr>`
+            `<tr><td data-label="${esc(I18N.t("Subsystem"))}" class="col-job"><strong>${esc(label)}</strong></td><td data-label="${esc(I18N.t("Effective Mode"))}"><span class="pill ${info.mode === "error" ? "danger" : info.mode === "direct" ? "" : "info"}">${esc(modes.get(info.mode) || info.mode)}</span></td><td data-label="${esc(I18N.t("Proxy"))}" class="mono">${esc(info.proxy_url || "—")}</td><td data-label="${esc(I18N.t("Reason"))}">${esc(info.reason === "HTTP tunnel through the configured proxy" ? I18N.t("HTTP tunnel through the configured proxy") : I18N.message(info.reason))}</td></tr>`
         ),
       });
     }

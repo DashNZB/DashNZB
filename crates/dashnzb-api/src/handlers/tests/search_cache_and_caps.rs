@@ -227,8 +227,10 @@ async fn test_indexer_use_proxy_false_bypasses_unreachable_global_proxy_for_sear
     );
 
     // 3. Mint a valid token for idx-proxied while proxy is temporarily disabled, then re-enable the
-    //    unreachable global proxy and verify managed NZB download for use_proxy=1 fails via proxy.
+    //    unreachable global proxy and verify managed NZB download ignores the wildcard bypass.
     engine.update_config(|c| {
+        c.proxy.http_proxy = None;
+        c.proxy.https_proxy = None;
         c.proxy.no_proxy = vec!["*".into()];
     });
     let s2 = api.get_json("mode=search_indexers&q=proxy").await;
@@ -244,7 +246,6 @@ async fn test_indexer_use_proxy_false_bypasses_unreachable_global_proxy_for_sear
     engine.update_config(|c| {
         c.proxy.http_proxy = Some("http://127.0.0.1:1".into());
         c.proxy.https_proxy = Some("http://127.0.0.1:1".into());
-        c.proxy.no_proxy = Vec::new();
     });
 
     let add_proxied = api

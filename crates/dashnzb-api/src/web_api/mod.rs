@@ -24,8 +24,8 @@ use crate::{ApiState, WebSession};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::Response;
 use dashnzb_core::config::{
-    redact_url_secrets, redact_urls_in_text, Config, NntpHttpConnectMode, ProxyConfig,
-    ServerConfig, TlsVerifyLevel, SECRET_MASK,
+    redact_url_secrets, redact_urls_in_text, Config, ProxyConfig, ServerConfig, TlsVerifyLevel,
+    SECRET_MASK,
 };
 use dashnzb_engine::engine::NzbEngine;
 use dashnzb_engine::http_client::{
@@ -870,24 +870,6 @@ fn handle_set_proxy(engine: &NzbEngine, params: &HashMap<String, String>) -> (St
             .filter(|s| !s.is_empty())
             .collect();
     }
-    if let Some(raw_mode) = params.get("nntp_over_http_connect") {
-        let trimmed = raw_mode.trim();
-        if !trimmed.is_empty() {
-            let Some(mode) = NntpHttpConnectMode::parse_str(trimmed) else {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    json!({
-                        "status": false,
-                        "error": "Invalid nntp_over_http_connect value; expected auto, enabled, or disabled"
-                    }),
-                );
-            };
-            next_proxy.nntp_over_http_connect = mode;
-        }
-    }
-
-    // Validate every configured proxy URL independently so typos (e.g. `htp://`) or hostless
-    // URLs never save cleanly or trigger unintended Auto direct fallback.
     if let Some(ref raw_socks) = next_proxy.socks5_url {
         if let Err(err) = validate_socks5_proxy_url(raw_socks) {
             return (
@@ -909,20 +891,6 @@ fn handle_set_proxy(engine: &NzbEngine, params: &HashMap<String, String>) -> (St
             }
         }
     }
-    if next_proxy.socks5_url.is_none() {
-        if let Some(selected) = next_proxy.nntp_http_connect_proxy() {
-            if let Err(err) = dashnzb_core::config::validate_nntp_http_connect_proxy_url(selected) {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    json!({
-                        "status": false,
-                        "error": format!("NNTP HTTP CONNECT requires a valid http:// proxy URL: {err}")
-                    }),
-                );
-            }
-        }
-    }
-
     engine.update_config(|cfg| {
         // Proxy form saves must not overwrite an independently updated trust bundle.
         next_proxy.https_ca_pem = std::mem::take(&mut cfg.proxy.https_ca_pem);
@@ -948,7 +916,7 @@ pub(crate) fn proxy_to_safe_json(proxy: &ProxyConfig) -> Value {
         "http_proxy": proxy.http_proxy.as_deref().map(redact_url_secrets),
         "https_proxy": proxy.https_proxy.as_deref().map(redact_url_secrets),
         "no_proxy": proxy.no_proxy,
-        "nntp_over_http_connect": proxy.nntp_over_http_connect.as_str(),
+
     })
 }
 

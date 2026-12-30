@@ -373,7 +373,7 @@
                     ${showTransferProgress ? `<div class="progress-bar" ${barAttrs}><div class="progress-fill ${unknownTotal ? "indeterminate" : ""}" style="width:${unknownTotal ? 40 : pct}%"></div></div>` : ""}
                     ${activity === "Downloading" && speed !== "—" ? `<div class="muted queue-speed">${esc(I18N.t("downloadSpeed", { speed }))}</div>` : ""}
                   </td>
-                  <td data-label="${esc(I18N.etaLabel())}"${etaText ? "" : ` class="cell-empty"`}>${esc(etaText)}</td>
+                  <td class="col-eta${etaText ? "" : " cell-empty"}" data-label="${esc(I18N.etaLabel())}">${esc(etaText)}</td>
                   <td data-label="${esc(I18N.t("Age / Script"))}" class="q-extra-col ${prefs.extraColumns ? "" : "hide-col"} col-hide-sm">
                     <div>${esc(s.avg_age || "")}</div>
                     ${script ? `<div class="muted">${esc(script)}</div>` : ""}

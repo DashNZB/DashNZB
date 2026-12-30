@@ -3627,8 +3627,7 @@ button.select-trigger:disabled {
    width as they tick. */
 .queue-table td.col-progress,
 .queue-table td.col-eta,
-.queue-table td:nth-child(5),
-.queue-table td:nth-child(6) {
+.queue-table td:nth-child(5) {
   font-variant-numeric: tabular-nums;
 }
 .q-drag-handle {
@@ -3707,7 +3706,9 @@ tr.q-drop-invalid td {
   .queue-table th.col-stage { width: clamp(6rem, 12cqi, 8.5rem); }
   .queue-table th.col-cat { width: clamp(4rem, 9cqi, 7rem); }
   .queue-table th.col-progress { width: clamp(11rem, 22cqi, 16.5rem); }
+  .queue-table .col-eta { text-align: center; }
   .queue-table th.col-eta { width: 5.5rem; }
+  .queue-table td.col-eta { white-space: nowrap; }
 }
 
 /* -------------------------------------------------- drop NZB anywhere -- */

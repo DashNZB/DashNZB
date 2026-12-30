@@ -2212,7 +2212,7 @@ test("queue ETA distinguishes a baseline from measured zero throughput", () => {
     assert.equal(getEl("tile-eta").hidden, false);
     assert.equal(getEl("stat-eta").textContent, eta);
     assert.ok(getEl("queue-body").innerHTML.includes('data-label="ETA">' + eta + '</td>') ||
-      (eta === "—" && getEl("queue-body").innerHTML.includes('data-label="ETA" class="cell-empty">')));
+      (eta === "—" && getEl("queue-body").innerHTML.includes('class="col-eta cell-empty" data-label="ETA">')));
   }
 });
 
@@ -3212,7 +3212,7 @@ test("queue rows and header share the sampled clock estimate across repaints and
     views.renderHeaderAndAuth();
     views.renderQueue();
     assert.equal(getEl("stat-eta").textContent, "13:12");
-    assert.ok(getEl("queue-body").innerHTML.includes('data-label="Estimated finish">13:12</td>'));
+    assert.ok(getEl("queue-body").innerHTML.includes('class="col-eta" data-label="Estimated finish">13:12</td>'));
   }
 });
 

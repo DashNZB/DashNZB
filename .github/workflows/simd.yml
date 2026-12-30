@@ -1,14 +1,34 @@
 name: SIMD correctness
-on: [push, pull_request, workflow_dispatch]
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      force_full:
+        type: boolean
+        default: true
+      linux_only:
+        description: Skip the platforms without release binaries
+        type: boolean
+        default: false
+
 permissions:
   contents: read
+
 env:
   CARGO_TERM_COLOR: always
-  # Exercise the shipped optimization settings on manual runs and release tags.
-  SIMD_PROFILE: ${{ (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag') && 'release' || 'ci' }}
+  # Pushes and pull requests build faster with the `ci` profile. Manual, daily
+  # and release runs exercise the shipped optimization settings.
+  SIMD_PROFILE: ${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch')) && 'ci' || 'release' }}
+
 jobs:
   changes:
     uses: ./.github/workflows/changes.yml
+    with:
+      force_full: ${{ inputs.force_full || false }}
 
   codecs-linux:
     needs: changes
@@ -23,9 +43,11 @@ jobs:
           - { runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
           - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable-${{ matrix.target }} --profile minimal && rustup default stable-${{ matrix.target }}
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
       # Cache third-party dependencies only. Avoid a second cache
       # for infrequent builds with the shipping profile.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -41,7 +63,7 @@ jobs:
         run: python3 tools/ci/simd_tiers.py
       - name: Native SIMD tests
         if: matrix.target == 'aarch64-unknown-linux-gnu'
-        run: python3 tools/ci/simd_tiers.py --native-only --toolchain "stable-${{ matrix.target }}"
+        run: python3 tools/ci/simd_tiers.py --native-only
 
   recovery-probe:
     name: Optimized process recovery probe
@@ -54,7 +76,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable-x86_64-unknown-linux-gnu --profile minimal && rustup default stable-x86_64-unknown-linux-gnu
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: env.SIMD_PROFILE == 'ci'
         with:
@@ -62,11 +85,34 @@ jobs:
           cache-bin: false
           save-if: false
       - name: Run process recovery probe
-        run: python3 tools/ci/simd_tiers.py --probes-only --toolchain stable-x86_64-unknown-linux-gnu
+        run: python3 tools/ci/simd_tiers.py --probes-only
 
-  codecs-cross-os:
+  codecs-windows:
     needs: changes
-    if: needs.changes.outputs.simd_cross_os == 'true'
+    if: needs.changes.outputs.simd_cross_os == 'true' && !inputs.linux_only
+    concurrency:
+      group: ${{ needs.changes.outputs.group }}-codecs-x86_64-pc-windows-msvc
+      cancel-in-progress: true
+    runs-on: windows-2025
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: env.SIMD_PROFILE == 'ci'
+        with:
+          key: simd-x86_64-pc-windows-msvc
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/master' && github.event_name == 'push' }}
+      - name: Native SIMD tests
+        run: python tools/ci/simd_tiers.py --native-only
+
+  # GitHub can take long to assign these machines, or give up after 15 minutes.
+  # Daily and manual runs cover them so that pushes do not wait or fail for that.
+  codecs-daily:
+    needs: changes
+    if: github.event_name != 'push' && github.event_name != 'pull_request' && !inputs.linux_only
     concurrency:
       group: ${{ needs.changes.outputs.group }}-codecs-${{ matrix.target }}
       cancel-in-progress: true
@@ -76,22 +122,20 @@ jobs:
         include:
           - { runner: macos-26, target: aarch64-apple-darwin }
           - { runner: macos-15-intel, target: x86_64-apple-darwin }
-          - { runner: windows-2025, target: x86_64-pc-windows-msvc }
           - { runner: windows-11-arm, target: aarch64-pc-windows-msvc }
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable-${{ matrix.target }} --profile minimal && rustup default stable-${{ matrix.target }}
-      # Cache third-party dependencies only. Avoid a second cache
-      # for infrequent builds with the shipping profile.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: env.SIMD_PROFILE == 'ci'
-        with:
-          key: simd-${{ matrix.target }}
-          cache-bin: false
-          save-if: ${{ github.ref == 'refs/heads/master' && github.event_name == 'push' }}
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install
+          rustc -vV | grep -Fx "host: ${{ matrix.target }}"
       - name: Native SIMD tests
-        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tools/ci/simd_tiers.py --native-only --toolchain "stable-${{ matrix.target }}"
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tools/ci/simd_tiers.py --native-only
+      - name: Check the whole workspace
+        run: cargo check --locked --workspace
 
   # Deterministic AVX-512 / GFNI / VBMI2 coverage under Intel SDE (Sapphire Rapids model).
   # Set the repository variable SDE_URL to an SDE "lin" tarball accepted under Intel's license.
@@ -102,9 +146,11 @@ jobs:
       group: ${{ needs.changes.outputs.group }}-sde
       cancel-in-progress: true
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
       - name: Fetch SDE
         env:
           SDE_URL: ${{ vars.SDE_URL }}
@@ -115,7 +161,7 @@ jobs:
       - name: Build test binary
         id: build
         run: |
-          bin=$(cargo +stable test --profile "$SIMD_PROFILE" --locked -p dashnzb-core --lib --no-run --message-format=json \
+          bin=$(cargo test --profile "$SIMD_PROFILE" --locked -p dashnzb-core --lib --no-run --message-format=json \
             | jq -r 'select(.reason=="compiler-artifact" and .profile.test==true and .executable!=null) | .executable' | tail -n1)
           echo "bin=$bin" >> "$GITHUB_OUTPUT"
       - run: sde64 -spr -- "${{ steps.build.outputs.bin }}" --ignored --nocapture report_detected_caps

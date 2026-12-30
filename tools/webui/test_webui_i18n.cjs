@@ -197,7 +197,7 @@ test("switches validate retention and save all fields in one request", async () 
     "direct_decode", "backup_for_duplicates", "warn_dupl_jobs", "dupes_propercheck", "queue_complete_pers",
     "auto_sort", "quota_day", "req_completion_rate", "fast_fail", "pause_on_post_processing",
     "pause_on_repair", "pause_on_unpack", "pause_on_script", "preserve_paused_state",
-    "extension_allowlist", "rss_odd_titles", "par2_file_threads", "enable_filejoin",
+    "extension_allowlist", "rss_odd_titles", "enable_filejoin",
     "enable_tsjoin", "enable_par_cleanup", "process_unpacked_par2", "enable_7zip", "enable_tar", "enable_unrar",
     "max_foldername_length", "ext_rename_ignore", "enable_season_sorting", "ignore_unrar_dates",
     "outgoing_nntp_ip", "ipv6_servers", "no_penalties"]) {

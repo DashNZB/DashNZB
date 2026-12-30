@@ -1093,7 +1093,8 @@ const SPECIAL_SETTINGS: &[SpecialSettingSpec] = &[
     special_spec!(csv "postproc_success_scripts", "next_use", "Scripts after successful processing in execution order (comma-separated)", postproc_success_scripts),
     special_spec!(csv "postproc_failure_scripts", "next_use", "Scripts after failed or partial processing in execution order (comma-separated)", postproc_failure_scripts),
     special_spec!("par2_time_limit_secs", "integer", "next_use", "Time limit per PAR2 repair in seconds (0 = unlimited)", par2_time_limit_secs),
-    special_spec!("par2_threads", "integer", "next_use", "PAR2 Reed-Solomon worker thread count (0 = automatic CPU count)", par2_threads),
+    special_spec!("par2_threads", "integer", "next_use", "PAR2 repair threads (0 = automatic)", par2_threads),
+    special_spec!("par2_file_threads", "integer", "next_use", "PAR2 file verification threads (0 = same as PAR2 repair threads)", par2_file_threads),
     special_spec!("par2_memory_mb", "integer", "next_use", "PAR2 repair stripe memory budget in MiB", par2_memory_mb),
     special_spec!(csv "quick_check_ext_ignore", "next_use", "Comma-separated file extensions ignored during PAR2 quick-check when all non-ignored files are intact", quick_check_ext_ignore),
     special_spec!("rss_rate_mins", "integer", "next_cycle", "Default RSS polling interval in minutes", rss_rate_mins),
@@ -1148,7 +1149,7 @@ pub(crate) fn setting_effect(key: &str, cfg: &Config, engine: &NzbEngine) -> Opt
 pub(crate) fn special_range(key: &str) -> Option<(usize, usize)> {
     match key {
         "max_concurrent_downloads" => Some((1, Config::MAX_DOWNLOAD_JOBS)),
-        "max_pipeline_depth" => Some((0, 64)),
+        "max_pipeline_depth" | "par2_file_threads" => Some((0, 64)),
         "watch_stable_secs" => Some((0, 86400)),
         "article_retry_ms" => Some((0, 5000)),
         "article_read_kib" => Some((0, 1024)),

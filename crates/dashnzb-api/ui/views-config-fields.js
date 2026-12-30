@@ -349,7 +349,6 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
       ["sw-max_foldername_length", "max_foldername_length", "Maximum folder name length (characters)"],
       ["sw-nice", "nice", "Post-processing CPU nice increment (0 = inherit, 19 = lowest priority)"],
       ["sw-ionice", "ionice", "Post-processing I/O priority (0 = highest, 7 = lowest)"],
-      ["sw-par2_file_threads", "par2_file_threads", "PAR2 file verification threads (0 = inherit)"],
       ["sw-outgoing_nntp_ip", "outgoing_nntp_ip", "Local IP for NNTP connections (blank for automatic)"],
       ["sw-req_completion_rate", "req_completion_rate", "Pre-check threshold including PAR2 (100–200%, 0 = sample only)"],
       ["sw-rss_odd_titles", "rss_odd_titles", "RSS download hosts that should use NZB filenames"],

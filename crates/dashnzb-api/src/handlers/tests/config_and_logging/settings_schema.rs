@@ -129,6 +129,7 @@ async fn settings_schema_keeps_related_settings_together() {
             "pause_on_script",
         ],
         &["max_concurrent_unpack", "direct_unpack_threads"],
+        &["par2_threads", "par2_file_threads"],
     ];
     for keys in related {
         assert!(

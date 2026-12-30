@@ -540,8 +540,6 @@ fn processing() -> Section {
                     ),
                     toggle("process_unpacked_par2", "Process PAR2 files found inside archives"),
                     toggle("only_process_verified", "Only unpack verified jobs"),
-                    number("par2_file_threads", "PAR2 file verification threads", 0, Some(64))
-                        .help("0 inherits the default."),
                 ],
             ),
             group(
@@ -801,6 +799,7 @@ const ADVANCED_GROUPS: &[(&str, &[&str])] = &[
             "par2_full_md5_verify",
             "par2_inplace",
             "par2_threads",
+            "par2_file_threads",
             "par2_memory_mb",
             "par2_time_limit_secs",
         ],

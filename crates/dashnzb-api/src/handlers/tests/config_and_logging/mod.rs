@@ -1538,6 +1538,7 @@ async fn special_performance_settings_and_provider_overrides() {
         ("tail_hedging", "0"),
         ("tail_hedge_delay_ms", "500"),
         ("direct_unpack_threads", "2"),
+        ("par2_file_threads", "3"),
         ("download_timeline", "0"),
     ];
     for (k, v) in keys {
@@ -1575,6 +1576,7 @@ async fn special_performance_settings_and_provider_overrides() {
         ("max_concurrent_downloads", "5"),
         ("max_concurrent_unpack", "5"),
         ("direct_unpack_threads", "5"),
+        ("par2_file_threads", "65"),
         ("tail_hedging", "maybe"),
     ] {
         let resp = api
@@ -1666,6 +1668,7 @@ async fn special_performance_settings_and_provider_overrides() {
     assert_eq!(resolved().adaptive_connections, Some(true));
     assert_eq!(api.engine.config_snapshot().download_job_limit(), 1);
     assert_eq!(api.engine.config_snapshot().direct_unpack_threads, 0);
+    assert_eq!(api.engine.config_snapshot().par2_file_threads, 0);
     assert_eq!(resolved().max_pipeline_depth, 0);
 }
 

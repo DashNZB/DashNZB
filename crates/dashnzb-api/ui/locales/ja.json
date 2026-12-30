@@ -1168,6 +1168,7 @@
   "Cannot read the answer of {app}": "{app} の応答を読み取れません",
   "Server '{name}' is turned off until you enter its password": "サーバー「{name}」はパスワードを入力するまで無効です",
   "History import stopped early: {reason}": "履歴のインポートが途中で停止しました：{reason}",
+  "Only the newest {count} jobs were imported": "最新の {count} 件のジョブのみインポートしました",
   "NZBGet scripts, extension settings and control credentials were not imported": "NZBGet のスクリプト、拡張機能の設定、制御用のログイン情報はインポートされていません",
   "Listen Host (CLI/env override)": "リッスンホスト（CLI/環境変数で上書き）",
   "Listen Port (CLI/env override)": "リッスンポート（CLI/環境変数で上書き）",

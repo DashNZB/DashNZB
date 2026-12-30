@@ -369,6 +369,7 @@
     "Cannot read the answer of {app}",
     "Server '{name}' is turned off until you enter its password",
     "History import stopped early: {reason}",
+    "Only the newest {count} jobs were imported",
   ];
   const NESTED_MESSAGES = new Set(["reason", "error", "detail"]);
   let serverPatterns = null;

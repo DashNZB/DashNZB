@@ -1168,6 +1168,7 @@
   "Cannot read the answer of {app}": "Het antwoord van {app} kan niet worden gelezen",
   "Server '{name}' is turned off until you enter its password": "Server ‘{name}’ blijft uitgeschakeld totdat je het wachtwoord invoert",
   "History import stopped early: {reason}": "Importeren van de geschiedenis is voortijdig gestopt: {reason}",
+  "Only the newest {count} jobs were imported": "Alleen de nieuwste {count} taken zijn geïmporteerd",
   "NZBGet scripts, extension settings and control credentials were not imported": "Scripts, extensie-instellingen en besturingsgegevens van NZBGet zijn niet geïmporteerd",
   "Listen Host (CLI/env override)": "Luisterhost (CLI/omgeving overschreven)",
   "Listen Port (CLI/env override)": "Luisterpoort (CLI/omgeving overschreven)",

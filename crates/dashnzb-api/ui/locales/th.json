@@ -1168,6 +1168,7 @@
   "Cannot read the answer of {app}": "อ่านคำตอบของ {app} ไม่ได้",
   "Server '{name}' is turned off until you enter its password": "เซิร์ฟเวอร์ “{name}” ปิดใช้งานจนกว่าคุณจะกรอกรหัสผ่าน",
   "History import stopped early: {reason}": "การนำเข้าประวัติหยุดก่อนเสร็จ: {reason}",
+  "Only the newest {count} jobs were imported": "นำเข้าเฉพาะงานล่าสุด {count} รายการ",
   "NZBGet scripts, extension settings and control credentials were not imported": "ไม่ได้นำเข้าสคริปต์ การตั้งค่าส่วนขยาย และข้อมูลเข้าสู่ระบบควบคุมของ NZBGet",
   "Listen Host (CLI/env override)": "โฮสต์ที่รับฟัง (กำหนดทับด้วย CLI/env)",
   "Listen Port (CLI/env override)": "พอร์ตที่รับฟัง (กำหนดทับด้วย CLI/env)",

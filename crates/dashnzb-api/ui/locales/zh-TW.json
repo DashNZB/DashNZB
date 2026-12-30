@@ -1168,6 +1168,7 @@
   "Cannot read the answer of {app}": "無法讀取 {app} 的回應",
   "Server '{name}' is turned off until you enter its password": "伺服器「{name}」已停用，輸入密碼後才能啟用",
   "History import stopped early: {reason}": "歷史記錄匯入提前停止：{reason}",
+  "Only the newest {count} jobs were imported": "只匯入了最新的 {count} 個工作",
   "NZBGet scripts, extension settings and control credentials were not imported": "未匯入 NZBGet 的指令碼、擴充功能設定和控制登入資訊",
   "Listen Host (CLI/env override)": "監聽主機（由 CLI/環境變數覆寫）",
   "Listen Port (CLI/env override)": "監聽連接埠（由 CLI/環境變數覆寫）",

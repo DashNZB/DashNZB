@@ -1168,6 +1168,7 @@
   "Cannot read the answer of {app}": "Não foi possível ler a resposta do {app}",
   "Server '{name}' is turned off until you enter its password": "O servidor \"{name}\" fica desativado até você digitar a senha",
   "History import stopped early: {reason}": "A importação do histórico parou antes do fim: {reason}",
+  "Only the newest {count} jobs were imported": "Apenas as {count} tarefas mais recentes foram importadas",
   "NZBGet scripts, extension settings and control credentials were not imported": "Os scripts, as configurações de extensões e as credenciais de controle do NZBGet não foram importados",
   "Listen Host (CLI/env override)": "Host de escuta (substituído por CLI/ambiente)",
   "Listen Port (CLI/env override)": "Porta de escuta (substituído por CLI/ambiente)",

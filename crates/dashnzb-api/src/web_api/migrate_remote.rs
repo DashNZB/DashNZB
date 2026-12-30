@@ -17,7 +17,7 @@ const MAX_SMALL_BYTES: usize = 1024 * 1024;
 const MAX_CONFIG_BYTES: usize = 8 * 1024 * 1024;
 const MAX_HISTORY_BYTES: usize = 64 * 1024 * 1024;
 const HISTORY_PAGE: usize = 200;
-/// More than any real history. It ends the paging when the other side never does.
+/// For the history and the archive each. It ends the paging when the other side never does.
 const MAX_HISTORY_ITEMS: usize = 100_000;
 
 pub(super) type Failure = (StatusCode, Value);
@@ -278,16 +278,29 @@ impl RemoteApp {
         engine: &Arc<NzbEngine>,
         added: &mut usize,
     ) -> Result<(), Failure> {
+        let mut complete = true;
         for archive in [false, true] {
-            for start in (0..MAX_HISTORY_ITEMS).step_by(HISTORY_PAGE) {
+            let mut start = 0;
+            loop {
                 let page = self.sabnzbd_history(start, HISTORY_PAGE, archive).await?;
                 save(engine, page.records, added).await?;
-                if start + HISTORY_PAGE >= page.total {
+                start += HISTORY_PAGE;
+                if start >= page.total {
+                    break;
+                }
+                if start >= MAX_HISTORY_ITEMS {
+                    complete = false;
                     break;
                 }
             }
         }
-        Ok(())
+        if complete {
+            Ok(())
+        } else {
+            Err(failure(format!(
+                "Only the newest {MAX_HISTORY_ITEMS} jobs were imported"
+            )))
+        }
     }
 
     async fn sabnzbd_history(

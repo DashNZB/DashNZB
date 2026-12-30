@@ -1168,6 +1168,7 @@
   "Cannot read the answer of {app}": "Не удалось прочитать ответ {app}",
   "Server '{name}' is turned off until you enter its password": "Сервер «{name}» отключён, пока вы не введёте его пароль",
   "History import stopped early: {reason}": "Импорт истории остановлен раньше времени: {reason}",
+  "Only the newest {count} jobs were imported": "Импортированы только последние задания: {count}",
   "NZBGet scripts, extension settings and control credentials were not imported": "Скрипты, настройки расширений и данные для входа в NZBGet не импортированы",
   "Listen Host (CLI/env override)": "Хост прослушивания (переопределён CLI/env)",
   "Listen Port (CLI/env override)": "Порт прослушивания (переопределён CLI/env)",

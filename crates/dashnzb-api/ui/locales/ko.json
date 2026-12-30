@@ -1168,6 +1168,7 @@
   "Cannot read the answer of {app}": "{app}의 응답을 읽을 수 없습니다",
   "Server '{name}' is turned off until you enter its password": "서버 ‘{name}’은(는) 비밀번호를 입력할 때까지 꺼져 있습니다",
   "History import stopped early: {reason}": "기록 가져오기가 도중에 중단되었습니다: {reason}",
+  "Only the newest {count} jobs were imported": "최신 작업 {count}개만 가져왔습니다",
   "NZBGet scripts, extension settings and control credentials were not imported": "NZBGet 스크립트, 확장 설정, 제어용 로그인 정보는 가져오지 않았습니다",
   "Listen Host (CLI/env override)": "수신 호스트 (CLI/환경 변수 재정의)",
   "Listen Port (CLI/env override)": "수신 포트 (CLI/환경 변수 재정의)",

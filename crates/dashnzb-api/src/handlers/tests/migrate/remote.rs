@@ -597,6 +597,43 @@ async fn refused_connections_say_what_to_change() {
 }
 
 #[tokio::test]
+async fn a_history_over_the_limit_is_reported() {
+    let listed = Arc::new(Mutex::new(0));
+    let (good, total) = (sabnzbd(1), listed.clone());
+    let (_mock, address) = Mock::start("/api", move |form| {
+        if form["mode"] != "history" || form.contains_key("archive") {
+            return good(form);
+        }
+        let slots = if form["start"] == "0" {
+            vec![slot(1, "Completed", false)]
+        } else {
+            Vec::new()
+        };
+        ok(json!({ "history": { "slots": slots, "noofslots": *total.lock(), "ppslots": 0 } }))
+    })
+    .await;
+    let source = [
+        ("source_app", "sabnzbd"),
+        ("source_url", address.as_str()),
+        ("source_key", API_KEY),
+        ("import_history", "1"),
+    ];
+    for (count, reported) in [(100_000, false), (100_001, true)] {
+        *listed.lock() = count;
+        let api = TestApiHarness::new(false).await;
+        let result = api.post_form_json("mode=migrate_apply", &source).await;
+        // The archive is a list of its own and is still read.
+        assert_eq!(result["imported"]["history"], 2);
+        let warnings = result["warnings"].to_string();
+        assert_eq!(
+            warnings.contains("stopped early: Only the newest 100000 jobs were imported"),
+            reported,
+            "{warnings}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn history_that_breaks_off_keeps_what_was_read() {
     let good = sabnzbd(0);
     let (_mock, address) = Mock::start("/api", move |form| {

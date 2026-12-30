@@ -572,6 +572,7 @@
     "scheduling",
     "rss",
     "nzbsearch",
+    "arr",
     "proxy",
     "special",
   ];
@@ -1338,6 +1339,17 @@
     return `<label class="field"${lblStyle}>${spanHtml}${input}</label>`;
   }
 
+  // Translate `key`, escape it, and show the `code` values as code so commands and addresses stay copyable.
+  function textWithCode(key, code, plain = {}) {
+    const marks = {};
+    Object.keys(code).forEach((name, i) => { marks[name] = `\u0000${i}\u0000`; });
+    let html = esc(tr(key, { ...plain, ...marks }));
+    Object.entries(code).forEach(([name, value], i) => {
+      html = html.replace(`\u0000${i}\u0000`, `<code>${esc(value)}</code>`);
+    });
+    return html;
+  }
+
   function uiField(opts) {
     const {
       id,
@@ -1538,7 +1550,7 @@
   function trackConfigForms(host, rssRules) {
     for (const form of host.querySelectorAll("form, [data-spec-row]")) {
       if (baselines.has(form) || !form.querySelector('button[type="submit"], [data-spec-save]') ||
-          ["cfg-sort-preview-form", "cfg-proxy-explain-form"].includes(form.id)) continue;
+          ["cfg-sort-preview-form", "cfg-proxy-explain-form", "arr-form"].includes(form.id)) continue;
       const snapshot = () => JSON.stringify([
         ...Array.from(form.querySelectorAll("input, select, textarea"), (field) =>
           [field.id, field.type === "checkbox" || field.type === "radio" ? field.checked : field.value, field.validity?.badInput]),
@@ -3064,6 +3076,7 @@
     priorityOptions,
     ppOptions,
     tlsVerifyOptions,
+    textWithCode,
     uiField,
     secretControl,
     setSecretVisible,

@@ -196,6 +196,7 @@
       scheduling: "Schedules",
       rss: "RSS",
       nzbsearch: "Indexers",
+      arr: "Sonarr and Radarr",
       proxy: "Proxy",
       special: "Special",
     },
@@ -370,6 +371,15 @@
     "Server '{name}' is turned off until you enter its password",
     "History import stopped early: {reason}",
     "Only the newest {count} jobs were imported",
+    // Connecting Sonarr or Radarr
+    "Enter the API key of {app}",
+    "{app} rejected the API key",
+    "{app} cannot reach DashNZB at {address}",
+    "{app} did not accept DashNZB: {reason}",
+    "{app} did not accept the path mapping: {reason}",
+    "{app} did not turn off {name}: {reason}",
+    "Add {host} to Allowed hosts, then check again",
+    "Could not save settings: {error}",
   ];
   const NESTED_MESSAGES = new Set(["reason", "error", "detail"]);
   let serverPatterns = null;

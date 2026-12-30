@@ -129,6 +129,7 @@ const JS_ASSETS: &[(&str, &str)] = &[
         "views-config-automation.js",
         include_str!("../ui/views-config-automation.js"),
     ),
+    ("views-arr.js", include_str!("../ui/views-arr.js")),
     ("views-status.js", include_str!("../ui/views-status.js")),
 ];
 

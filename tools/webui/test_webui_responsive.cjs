@@ -192,6 +192,7 @@ test("edited WebUI JavaScript files parse cleanly without syntax errors", () => 
     "views-config.js",
     "views-config-providers.js",
     "views-config-automation.js",
+    "views-arr.js",
   ]) {
     assert.doesNotThrow(() => new vm.Script(readUi(rel), { filename: rel }), `${rel} syntax error`);
   }
@@ -260,6 +261,7 @@ test("all split WebUI view scripts load cleanly in exact index.html order", () =
     "views-config.js",
     "views-config-providers.js",
     "views-config-automation.js",
+    "views-arr.js",
     "views-status.js",
   ]) {
     vm.runInContext(readUi(rel), ctx);
@@ -281,6 +283,7 @@ test("all split WebUI view scripts load cleanly in exact index.html order", () =
     "scheduling",
     "rss",
     "nzbsearch",
+    "arr",
     "proxy",
     "special",
   ]) {

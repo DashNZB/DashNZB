@@ -785,17 +785,6 @@
     }
   }
 
-  // Translate `key`, escape it, and show the `code` values as code so commands and addresses stay copyable.
-  function textWithCode(key, code, plain = {}) {
-    const marks = {};
-    Object.keys(code).forEach((name, i) => { marks[name] = `\u0000${i}\u0000`; });
-    let html = esc(I18N.t(key, { ...plain, ...marks }));
-    Object.entries(code).forEach(([name, value], i) => {
-      html = html.replace(`\u0000${i}\u0000`, `<code>${esc(value)}</code>`);
-    });
-    return html;
-  }
-
   async function loadWizardStorage() {
     const startIdentity = APP.getIdentitySeq();
     const res = await APP.apiRequest("queue", { start: 0, limit: 1 }).catch(() => null);
@@ -824,8 +813,7 @@
   function renderWizardFinish() {
     const misc = APP.state.config?.misc || {};
     const backupInterval = misc.auto_backup_interval === "weekly" ? I18N.t("Weekly") : I18N.t("Daily");
-    const base = String(misc.url_base || "").replace(/^\/+|\/+$/g, "");
-    const address = `${window.location?.origin || ""}${base ? `/${base}` : ""}`;
+    const address = window.NZB_VIEWS_ARR.address();
     return `
       <section class="stack" aria-labelledby="wiz-folders-h">
         <h3 id="wiz-folders-h">${esc(I18N.configLabel("folders"))}</h3>
@@ -839,7 +827,8 @@
       </section>
       <section class="stack" aria-labelledby="wiz-arr-h">
         <h3 id="wiz-arr-h">${esc(I18N.t("Connect Sonarr, Radarr or Prowlarr"))}</h3>
-        <p class="muted">${textWithCode("Add DashNZB as a SABnzbd download client with the address {address} and the Admin API key from {path}.", { address }, { path: `${I18N.t("navConfig")} → ${I18N.configLabel("general")}` })}</p>
+        <div id="wiz-arr"></div>
+        <p class="muted">${APP.textWithCode("In Prowlarr, add DashNZB as a SABnzbd download client with the address {address} and the Admin API key from {path}.", { address }, { path: `${I18N.t("navConfig")} → ${I18N.configLabel("general")}` })}</p>
       </section>`;
   }
 
@@ -884,7 +873,12 @@
     if (!panel || panel.hidden) return;
     const prefs = window.NZB_PREFS.get();
     const wizKey = wizardRenderKey();
-    if (wizKey === lastWizardRenderKey) return;
+    if (wizKey === lastWizardRenderKey) {
+      // The settings page took the form over.
+      const arr = document.getElementById("wiz-arr");
+      if (arr && !arr.innerHTML) window.NZB_VIEWS_ARR.mount(arr);
+      return;
+    }
     lastWizardRenderKey = wizKey;
     panel.innerHTML = `
       <div class="card" style="max-width:680px;margin:0 auto;">
@@ -1038,6 +1032,7 @@
       document.getElementById("wiz-go-queue").addEventListener("click", () => APP.navigate("queue"));
       bindWizardFinishOption("wiz-check-rel", "check_new_rel");
       bindWizardFinishOption("wiz-auto-backup", "auto_backup_enabled");
+      window.NZB_VIEWS_ARR.mount(document.getElementById("wiz-arr"));
       if (wizardStorage === null) {
         wizardStorage = [];
         loadWizardStorage();

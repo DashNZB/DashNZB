@@ -1790,6 +1790,7 @@ button.job-toggle {
 
 .banner code {
   background: transparent;
+  padding-inline: 0;
 }
 
 .banner :is(strong, .muted),

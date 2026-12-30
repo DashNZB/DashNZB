@@ -996,7 +996,7 @@ async fn test_url_base_trailing_slashes_and_ui_security_headers() {
     }
 }
 
-const ALL_SCRIPTS: [&str; 12] = [
+const ALL_SCRIPTS: [&str; 13] = [
     "i18n",
     "core",
     "views-main",
@@ -1008,6 +1008,7 @@ const ALL_SCRIPTS: [&str; 12] = [
     "views-config",
     "views-config-providers",
     "views-config-automation",
+    "views-arr",
     "views-status",
 ];
 

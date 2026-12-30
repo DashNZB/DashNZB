@@ -43,7 +43,7 @@ function firstArgument(source, open) {
 // conditional or fallback. Empty, compared and concatenated literals are not keys.
 function translationKeys(source) {
   const keys = [];
-  for (const call of source.matchAll(/(?:\btr|I18N\.t|this\.t)\(/g)) {
+  for (const call of source.matchAll(/(?:\btr|I18N\.t|this\.t|\btextWithCode)\(/g)) {
     const arg = firstArgument(source, call.index + call[0].length - 1);
     for (const lit of arg.matchAll(/"(?:\\.|[^"\\])*"/g)) {
       const before = arg.slice(0, lit.index), after = arg.slice(lit.index + lit[0].length);
@@ -66,6 +66,7 @@ test("every static UI label has a translation in each selectable language", () =
     "views-config.js",
     "views-config-providers.js",
     "views-config-automation.js",
+    "views-arr.js",
     "views-main.js",
     "views-queue.js",
     "views-history.js",
@@ -257,43 +258,14 @@ function createWebUiHarness(options = {}) {
         return this._innerHTML;
       },
       set innerHTML(val) {
-        this._innerHTML = String(val);
-        if (id === "panel-wizard") {
-          for (const childId of [
-            "wiz-skip",
-            "wiz-skin",
-            "wiz-next-1",
-            "wiz-back-2",
-            "wiz-test-btn",
-            "wiz-srv-form",
-            "wiz-go-queue",
-            "wiz-go-servers",
-            "wiz-migrate-card",
-            "wiz-migrate-file",
-            "wiz-migrate-preview-btn",
-            "wiz-migrate-apply-btn",
-            "wiz-mig-servers",
-            "wiz-mig-categories",
-            "wiz-mig-sorting",
-            "wiz-mig-switches",
-            "wiz-mig-rss",
-            "wiz-mig-schedules",
-            "wiz-mig-history",
-            "wiz-mig-overwrite",
-            "wiz-mig-source-sabnzbd",
-            "wiz-mig-source-nzbget",
-            "wiz-mig-source-file",
-            "wiz-mig-url",
-            "wiz-mig-key",
-            "wiz-mig-username",
-            "wiz-mig-password",
-            "wiz-mig-pass-0",
-            "wiz-mig-pass-1",
-            "wiz-mig-trust",
-          ]) {
-            if (elements.has(childId)) elements.get(childId)._listeners.clear();
-          }
+        // What was drawn here before is gone, together with its listeners.
+        for (const [, childId] of this._innerHTML.matchAll(/\bid="([^"]+)"/g)) {
+          const child = elements.get(childId);
+          if (!child) continue;
+          child._listeners.clear();
+          child.innerHTML = "";
         }
+        this._innerHTML = String(val);
       },
       addEventListener(type, fn) {
         if (!this._listeners.has(type)) this._listeners.set(type, []);
@@ -392,6 +364,7 @@ function createWebUiHarness(options = {}) {
   vm.runInContext(read("views-config.js"), context);
   vm.runInContext(read("views-config-providers.js"), context);
   vm.runInContext(read("views-config-automation.js"), context);
+  vm.runInContext(read("views-arr.js"), context);
   return {
     window,
     document,
@@ -1294,6 +1267,250 @@ test("the wizard imports from a running NZBGet with its username and password", 
   await click("wiz-migrate-apply-btn");
   assert.equal(calls[1].form.source_password, "tegbzn6789");
   assert.match(html(), /Setup complete\. Nothing was imported\./);
+});
+
+const ARR_REPORT = {
+  status: true, app: "sonarr", connected: false, client: "DashNZB", client_exists: false, category: "tv", category_exists: false,
+  folder: { path: "/data/complete/tv", state: "readable" }, others: [],
+};
+const ARR_CONNECTED = { ...ARR_REPORT, connected: true, client_exists: true, category_exists: true };
+
+function arrPage(answer) {
+  const harness = createWebUiHarness();
+  const { window, getEl } = harness;
+  const app = window.NZB_APP;
+  const calls = [];
+  window.location.origin = "http://nas.lan:6789";
+  app.state.config = { misc: { url_base: "/nzb" } };
+  app.state.route = { tab: "config", configSection: "arr" };
+  app.loadSharedMetadata = async () => {};
+  app.apiRequest = async (mode, params, opts) => {
+    assert.equal(opts.method, "POST");
+    calls.push({ mode, params: { ...params } });
+    return answer(mode, calls.length);
+  };
+  const settle = () => new Promise((r) => setImmediate(r));
+  const type = (id, value) => {
+    getEl(id).value = value;
+    getEl(id).dispatch("input");
+  };
+  const tick = (id, checked) => {
+    getEl(id).checked = checked;
+    getEl(id).dispatch("change");
+  };
+  const click = async (id) => {
+    getEl(id).dispatch("click");
+    await settle();
+  };
+  const check = async () => {
+    getEl("arr-form").dispatch("submit");
+    await settle();
+  };
+  window.NZB_VIEWS_CONFIG.renderConfig();
+  return {
+    ...harness, app, calls, settle, type, tick, click, check,
+    form: () => getEl("cfg-arr").innerHTML,
+    out: () => getEl("arr-out").innerHTML,
+  };
+}
+
+test("Sonarr is connected after a preview of the changes", async () => {
+  const page = arrPage((mode) => ({ ok: true, data: mode === "arr_connect" ? ARR_CONNECTED : ARR_REPORT }));
+  const { calls, type, click, check, form, out, getEl } = page;
+  assert.match(getEl("config-content").innerHTML, /<h2>Sonarr and Radarr<\/h2>/);
+  assert.match(form(), /id="arr-app-sonarr" aria-pressed="true"/);
+  assert.match(form(), /Address of Sonarr/);
+  // The address of this page is the best guess for the address of DashNZB.
+  assert.equal(getEl("arr-own").value, "http://nas.lan:6789/nzb");
+  assert.equal(out(), "");
+
+  type("arr-url", "http://nas.lan:8989");
+  type("arr-key", "arr-secret-key");
+  await check();
+  const login = { app: "sonarr", dashnzb_url: "http://nas.lan:6789/nzb", url: "http://nas.lan:8989", key: "arr-secret-key" };
+  assert.deepEqual(calls[0], { mode: "arr_check", params: login });
+  assert.match(out(), /These changes will be made:/);
+  assert.match(out(), /<li>Add the download client DashNZB with the category tv<\/li><li>Create the category tv in DashNZB<\/li>/);
+  assert.match(out(), /Sonarr can read the folder <code>\/data\/complete\/tv<\/code>/);
+  assert.match(out(), /id="arr-connect" >Connect Sonarr</);
+  assert.doesNotMatch(out(), /path mapping|Other download clients|id="arr-local"/);
+
+  await click("arr-connect");
+  assert.deepEqual(calls[1], { mode: "arr_connect", params: { ...login, turn_off: "", add_mapping: "0" } });
+  assert.match(out(), /banner ok"><span>Sonarr is connected to DashNZB/);
+  assert.doesNotMatch(out(), /These changes will be made|id="arr-connect"/);
+  assert.doesNotMatch(form() + out(), /arr-secret-key/);
+});
+
+test("a path mapping is added only when it was shown, and other clients stay on unless ticked", async () => {
+  const others = [
+    { id: 3, name: "SAB <old>", waiting: 0, indexers: [] },
+    { id: 4, name: "NZBGet", waiting: 2, indexers: ["Geek", "Planet"] },
+  ];
+  const folder = { path: "/data/tv", state: "elsewhere", remote: "/data/", local: "/downloads/" };
+  const { calls, type, tick, click, check, out, getEl } = arrPage((mode) => ({
+    ok: true,
+    data: mode === "arr_check"
+      ? { ...ARR_REPORT, client_exists: true, folder, others }
+      : { ...ARR_CONNECTED, others: [others[1]] },
+  }));
+  type("arr-url", "nas.lan:8989");
+  type("arr-key", "k");
+  await check();
+  assert.match(out(), /Update the download client DashNZB/);
+  assert.match(out(), /Add the path mapping <code>\/data\/<\/code> → <code>\/downloads\/<\/code>/);
+  // Nothing depends on the first client, so it can be turned off at once.
+  assert.match(out(), /id="arr-off-3"[^>]* checked/);
+  assert.match(out(), /Turn off SAB &lt;old&gt;/);
+  assert.doesNotMatch(out(), /id="arr-off-4"[^>]* checked/);
+  assert.match(out(), /Downloads not imported yet: 2/);
+  assert.match(out(), /Indexers that use only this client: Geek and Planet/);
+
+  tick("arr-off-4", true);
+  tick("arr-off-3", false);
+  await click("arr-connect");
+  assert.equal(calls[1].params.turn_off, "4");
+  assert.equal(calls[1].params.add_mapping, "1");
+
+  // Once connected, only a ticked client is left to change.
+  assert.match(out(), /id="arr-connect" disabled>Save Changes in Sonarr</);
+  assert.doesNotMatch(out(), /id="arr-off-4"[^>]* checked/);
+  tick("arr-off-4", true);
+  assert.equal(getEl("arr-connect").disabled, false);
+  tick("arr-off-4", false);
+  assert.equal(getEl("arr-connect").disabled, true);
+  await click("arr-connect");
+  assert.equal(calls.length, 2);
+});
+
+test("a folder that Sonarr cannot find is checked again under the path it has there", async () => {
+  const { calls, type, check, out, getEl } = arrPage((_, n) => ({
+    ok: true,
+    data: n === 1
+      ? { ...ARR_REPORT, folder: { path: "/data/tv", state: "missing" }, others: [{ id: 3, name: "SAB", waiting: 0, indexers: [] }] }
+      : { ...ARR_REPORT, folder: { path: "/data/tv", state: "elsewhere", remote: "/data/tv/", local: "/tv/" } },
+  }));
+  type("arr-url", "nas.lan:8989");
+  type("arr-key", "k");
+  await check();
+  assert.match(out(), /Sonarr cannot find the folder <code>\/data\/tv<\/code>/);
+  assert.match(out(), /Path of this folder in Sonarr/);
+  // The old client is still needed while the downloads of DashNZB cannot be read.
+  assert.doesNotMatch(out(), /id="arr-off-3"[^>]* checked/);
+  type("arr-local", "/tv");
+  assert.match(out(), /id="arr-local"/);
+  await check();
+  assert.equal(calls[1].params.local_path, "/tv");
+  assert.match(out(), /Add the path mapping/);
+  // Another address has other folders.
+  type("arr-url", "other.lan:8989");
+  assert.equal(out(), "");
+  await check();
+  assert.equal("local_path" in calls[2].params, false);
+  assert.equal(getEl("arr-key").value, "k");
+});
+
+test("each folder problem names what has to be corrected", async () => {
+  for (const [folder, text] of [
+    [{ state: "wrong_mapping", local: "/old/tv" }, /Sonarr looks for <code>\/data\/tv<\/code> at <code>\/old\/tv<\/code> and does not find it there\. Correct the path mapping in Sonarr\./],
+    [{ state: "closed" }, /Sonarr is not allowed to read the downloads in <code>\/data\/tv<\/code>\. Check the folder permissions\./],
+    [{ state: "unwritable" }, /DashNZB cannot write to the folder <code>\/data\/tv<\/code>/],
+  ]) {
+    const { type, check, out } = arrPage(() => ({ ok: true, data: { ...ARR_REPORT, folder: { path: "/data/tv", ...folder } } }));
+    type("arr-url", "nas.lan:8989");
+    type("arr-key", "k");
+    await check();
+    assert.match(out(), text);
+    assert.match(out(), /banner warn/);
+    assert.match(out(), /id="arr-connect" >Connect Sonarr</);
+  }
+});
+
+test("Sonarr and Radarr keep their own address and key, and the program that answers is shown", async () => {
+  const { calls, type, click, check, form, getEl, app, window } = arrPage(() => ({ ok: true, data: { ...ARR_REPORT, app: "radarr", category: "movies" } }));
+  type("arr-url", "nas.lan:7878");
+  type("arr-key", "movie-key");
+  await click("arr-app-radarr");
+  assert.match(form(), /Address of Radarr/);
+  assert.equal(getEl("arr-url").value, "");
+  assert.equal(getEl("arr-key").value, "");
+  await click("arr-app-sonarr");
+  assert.equal(getEl("arr-key").value, "movie-key");
+  // The address given for Sonarr is the one of Radarr.
+  await check();
+  assert.equal(calls[0].params.app, "sonarr");
+  assert.match(form(), /id="arr-app-radarr" aria-pressed="true"/);
+  assert.equal(getEl("arr-url").value, "nas.lan:7878");
+  await click("arr-connect");
+  assert.equal(calls[1].params.app, "radarr");
+  assert.equal(calls[1].params.key, "movie-key");
+
+  // Signing out forgets the credentials.
+  app.clearAllSensitiveState();
+  app.state.config = { misc: {} };
+  app.state.route = { tab: "config", configSection: "arr" };
+  window.NZB_VIEWS_CONFIG.renderConfig();
+  assert.match(form(), /id="arr-app-sonarr" aria-pressed="true"/);
+  assert.equal(getEl("arr-url").value, "");
+  assert.equal(getEl("arr-key").value, "");
+});
+
+test("a refused check shows the reason, and a late answer for the old address is dropped", async () => {
+  let answerLate;
+  const { calls, type, click, check, settle, out, getEl } = arrPage((_, n) => {
+    if (n === 1) return { ok: false, error: "not trusted", data: { status: false, error: "not trusted", can_trust_certificate: true } };
+    if (n === 2) return { ok: true, data: ARR_REPORT };
+    if (n === 3) return new Promise((resolve) => { answerLate = resolve; });
+    return { ok: false, error: "Sonarr rejected the API key", data: { status: false } };
+  });
+  type("arr-url", "https://nas.lan:9898");
+  type("arr-key", "k");
+  await check();
+  assert.match(out(), /role="alert"><span>not trusted<\/span><button[^>]* id="arr-trust">Trust Certificate and Check</);
+  assert.equal("trust_certificate" in calls[0].params, false);
+  await click("arr-trust");
+  assert.equal(calls[1].params.trust_certificate, "1");
+  assert.match(out(), /id="arr-connect"/);
+
+  await check();
+  assert.equal(getEl("arr-check").disabled, true);
+  type("arr-url", "https://other.lan:9898");
+  assert.equal(getEl("arr-check").disabled, false);
+  answerLate({ ok: true, data: ARR_REPORT });
+  await settle();
+  assert.equal(out(), "");
+
+  await check();
+  assert.equal("trust_certificate" in calls[3].params, false);
+  assert.match(out(), /role="alert"><span>Sonarr rejected the API key<\/span><\/div>/);
+  assert.doesNotMatch(out(), /id="arr-trust"|id="arr-connect"/);
+});
+
+test("a change that Sonarr refuses keeps the preview next to the reason", async () => {
+  const { type, click, check, out } = arrPage((mode) => (mode === "arr_check"
+    ? { ok: true, data: ARR_REPORT }
+    : { ok: false, error: "Sonarr cannot reach DashNZB at http://nas.lan:6789/nzb", data: { status: false } }));
+  type("arr-url", "nas.lan:8989");
+  type("arr-key", "k");
+  await check();
+  await click("arr-connect");
+  assert.match(out(), /role="alert"><span>Sonarr cannot reach DashNZB at http:\/\/nas\.lan:6789\/nzb/);
+  assert.match(out(), /id="arr-connect" >Connect Sonarr</);
+});
+
+test("the last step of the wizard has the same form", async () => {
+  const { getEl, window } = await finishWizardWithPendingStorage({ url_base: "nzb" });
+  assert.match(getEl("panel-wizard").innerHTML, /<div id="wiz-arr"><\/div>/);
+  assert.match(getEl("panel-wizard").innerHTML, /In Prowlarr, add DashNZB as a SABnzbd download client with the address/);
+  assert.match(getEl("wiz-arr").innerHTML, /id="arr-form"/);
+  // Only one place shows it at a time.
+  window.NZB_APP.state.route = { tab: "config", configSection: "arr" };
+  window.NZB_VIEWS_CONFIG.renderConfig();
+  assert.match(getEl("cfg-arr").innerHTML, /id="arr-form"/);
+  assert.equal(getEl("wiz-arr").innerHTML, "");
+  window.NZB_VIEWS_MAIN.renderWizard();
+  assert.match(getEl("wiz-arr").innerHTML, /id="arr-form"/);
+  assert.equal(getEl("cfg-arr").innerHTML, "");
 });
 
 test("changing the address drops the preview and a late answer for the old one", async () => {
@@ -2760,7 +2977,7 @@ test("split main view modules stay under 1800 lines and expose full NZB_VIEWS_MA
   const expectedOrder = [
     "i18n", "core", "views-main", "views-queue", "views-history",
     "views-search", "views-wizard", "views-config-fields", "views-config", "views-config-providers",
-    "views-config-automation", "views-status",
+    "views-config-automation", "views-arr", "views-status",
   ].map((name) => `/ui/js/${name}.js?v=__V:${name}.js__`);
   let prevIdx = -1;
   for (const token of expectedOrder) {
@@ -2826,6 +3043,7 @@ test("split config view modules stay under 1500 lines and expose full NZB_VIEWS_
     "scheduling",
     "rss",
     "nzbsearch",
+    "arr",
     "special",
     "proxy",
   ]) {
@@ -2990,7 +3208,7 @@ test("config edits survive a forced redraw, save independently and clear on iden
   h.window.NZB_VIEWS_CONFIG.renderConfig();
   form.dispatch("input");
   assert.ok(app.state.dirtyForms.has(form));
-  host.innerHTML = "draft";
+  host._innerHTML = "draft"; // Marks the page without replacing the form.
   app.state.config.misc.port = 23123;
   h.window.NZB_VIEWS_CONFIG.renderConfig();
   assert.equal(removed, false);
@@ -3762,11 +3980,11 @@ const SERVER_MESSAGES = [
   "Could not extract movie/TV/date metadata from sample name",
   "No enabled sorting rule matched the category and media type",
   "Choose SABnzbd or NZBGet",
-  "Enter the API key of SABnzbd",
+  "Choose Sonarr or Radarr",
+  "Create the Admin API key of DashNZB first",
   "This is the NZB key of SABnzbd. Enter the API key instead",
   "SABnzbd refuses this host name. Enter its IP address instead",
   "SABnzbd refuses access from this computer. Set External internet access to Full API in its settings",
-  "SABnzbd rejected the API key",
   "NZBGet rejected the username or password",
   "This NZBGet user cannot read all settings. Enter the main username and password of NZBGet",
   "NZBGet scripts, extension settings and control credentials were not imported",

@@ -183,6 +183,32 @@ mod tests {
     }
 
     #[test]
+    fn rar5_match_equals_a_byte_by_byte_copy() {
+        let start: Vec<u8> = (0..600u32).map(|i| (i * i / 7) as u8).collect();
+        for dist in (1..=40).chain([255, 256, 257, 600]) {
+            for count in (0..=70).chain([255, 256, 257, 300]) {
+                let mut want = start.clone();
+                for _ in 0..count {
+                    want.push(want[want.len() - dist]);
+                }
+                for (spare, clipped) in [(0, 0), (0, 9), (15, 0), (255, 0), (256, 9)] {
+                    let mut out = Vec::with_capacity(want.len() + spare);
+                    out.extend_from_slice(&start);
+                    let capacity = out.capacity();
+                    copy_lz_match(&mut out, dist, count + clipped, want.len()).unwrap();
+                    assert_eq!(out, want, "distance {dist}, length {count}, spare {spare}");
+                    assert_eq!(out.capacity(), capacity);
+                }
+            }
+        }
+        let mut out = Vec::with_capacity(1024);
+        out.extend_from_slice(&start);
+        for dist in [0, start.len() + 1] {
+            assert!(copy_lz_match(&mut out, dist, 4, usize::MAX).is_err());
+        }
+    }
+
+    #[test]
     fn rar5_history_rotates_and_reads_across_segments() {
         let mut history = History::default();
         history.append(b"abcdefghijkl", 6, 4).unwrap();

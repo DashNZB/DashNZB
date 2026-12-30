@@ -917,6 +917,7 @@ pub fn decompress_rar5_stream(compressed: &[u8], unpacked_size: usize) -> Result
         .decode_slice_into_vec(compressed, unpacked_size)
 }
 
+#[inline(always)]
 fn slot_to_length(slot: usize, br: &mut BitReader<'_>) -> Result<usize> {
     if slot < 8 {
         Ok(2 + slot)
@@ -928,7 +929,37 @@ fn slot_to_length(slot: usize, br: &mut BitReader<'_>) -> Result<usize> {
     }
 }
 
+/// Append a match of `length` bytes from `dist` bytes back, clipped to `limit`.
+#[inline(always)]
 fn copy_lz_match(out: &mut Vec<u8>, dist: usize, length: usize, limit: usize) -> Result<()> {
+    const STEP: usize = 16;
+    const SHORT: usize = 256;
+    let start = out.len();
+    let count = length.min(limit.saturating_sub(start));
+    // Most matches are shorter than two steps, where a `memcpy` call costs more than the copy.
+    if (STEP..=start).contains(&dist) && count <= SHORT && out.capacity() - start >= SHORT {
+        // SAFETY: `dist <= start` keeps the source inside `out`, and the spare capacity holds
+        // all steps because `SHORT` is a multiple of `STEP`. With `dist >= STEP`, every step
+        // reads bytes that are already written and does not overlap its destination.
+        unsafe {
+            let to = out.as_mut_ptr().add(start);
+            let from = to.sub(dist);
+            std::ptr::copy_nonoverlapping(from, to, STEP);
+            std::ptr::copy_nonoverlapping(from.add(STEP), to.add(STEP), STEP);
+            let mut done = 2 * STEP;
+            while done < count {
+                std::ptr::copy_nonoverlapping(from.add(done), to.add(done), STEP);
+                done += STEP;
+            }
+            out.set_len(start + count);
+        }
+        return Ok(());
+    }
+    copy_lz_match_slow(out, dist, length, limit)
+}
+
+#[inline(never)]
+fn copy_lz_match_slow(out: &mut Vec<u8>, dist: usize, length: usize, limit: usize) -> Result<()> {
     if dist == 0 || dist > out.len() {
         return Err(NzbError::Archive(format!(
             "Invalid RAR LZ distance {dist} at output pos {}",

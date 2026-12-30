@@ -5,7 +5,8 @@ use super::proxy::{
 };
 use crate::http_redirect::{
     execute_guarded_get_with_redirects, execute_guarded_get_with_redirects_scheduled,
-    sanitize_reqwest_error, GuardedHttpResponse, RedirectRequestConfig, ScheduledHttpError,
+    is_local_or_lan_host, sanitize_reqwest_error, GuardedHttpResponse, RedirectRequestConfig,
+    ScheduledHttpError,
 };
 use crate::origin_rate_limit::{parse_retry_after, OriginHttpScheduler};
 use dashnzb_core::config::{redact_urls_in_text, ProxyConfig};
@@ -180,6 +181,27 @@ pub fn build_http_client_no_redirect(
         timeout_secs,
         reqwest::redirect::Policy::none(),
         true,
+    )
+}
+
+/// Client for another program of the user, without redirects. One on the local network is
+/// reached without a proxy and may sign its own certificate: plain HTTP is allowed there too.
+pub fn build_http_client_for_own_app(
+    proxy: &ProxyConfig,
+    target: &url::Url,
+    timeout_secs: u64,
+) -> Result<reqwest::Client> {
+    let local = is_local_or_lan_host(target);
+    let direct = ProxyConfig {
+        no_proxy: vec!["*".into()],
+        ..ProxyConfig::default()
+    };
+    build_http_client_with_redirect_policy(
+        if local { &direct } else { proxy },
+        target.as_str(),
+        timeout_secs,
+        reqwest::redirect::Policy::none(),
+        !local,
     )
 }
 

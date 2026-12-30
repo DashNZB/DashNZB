@@ -5,9 +5,10 @@ mod proxy;
 mod tests;
 
 pub use client::{
-    build_http_client, build_http_client_no_redirect, ensure_rustls_crypto_provider,
-    parse_retry_after_header, read_bounded_response_bytes, read_bounded_response_text,
-    send_http_get_scheduled, send_http_get_with_redirects, FIXED_USER_AGENT,
+    build_http_client, build_http_client_for_own_app, build_http_client_no_redirect,
+    ensure_rustls_crypto_provider, parse_retry_after_header, read_bounded_response_bytes,
+    read_bounded_response_text, send_http_get_scheduled, send_http_get_with_redirects,
+    FIXED_USER_AGENT,
 };
 pub(crate) use client::{feed_client, send_http_get_scheduled_detailed};
 pub use nzb_fetch::{

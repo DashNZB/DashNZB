@@ -1,4 +1,5 @@
 use super::helpers::parse_bool_param;
+use super::migrate_remote::{failure_message, Failure, RemoteApp, RemoteSettings};
 use crate::MAX_MIGRATE_INI_BYTES;
 use axum::http::StatusCode;
 use dashnzb_core::config::{
@@ -6,12 +7,15 @@ use dashnzb_core::config::{
     CategoryConfig, Config, NotificationChannelKind, ServerConfig, SECRET_MASK,
 };
 use dashnzb_core::error::NzbError;
-use dashnzb_core::migrate::{import_legacy_ini_with_context, MigrationReport};
+use dashnzb_core::migrate::{
+    import_legacy_ini_with_context, import_sabnzbd_api_config, MigrationReport,
+};
 use dashnzb_engine::engine::NzbEngine;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::Arc;
 
 fn extract_ini_text(
     params: &HashMap<String, String>,
@@ -641,24 +645,140 @@ fn parse_upload(
     Ok((cfg, report, nzbget))
 }
 
+/// Settings to import, from a configuration file or a running program.
+struct Source {
+    parsed: Config,
+    report: MigrationReport,
+    nzbget: bool,
+    secrets: Vec<String>,
+    /// Names of servers whose password the program hides and nobody entered.
+    without_password: HashSet<String>,
+    remote: Option<RemoteApp>,
+}
+
+async fn load_source(
+    live: &Config,
+    params: &HashMap<String, String>,
+    uploaded: Option<&(String, Vec<u8>)>,
+) -> Result<Source, Failure> {
+    if !params.contains_key("source_app") {
+        let ini_text = extract_ini_text(params, uploaded)?;
+        let (parsed, report, nzbget) = parse_upload(live, &ini_text)?;
+        return Ok(Source {
+            secrets: collect_ini_secrets(&parsed, &ini_text),
+            parsed,
+            report,
+            nzbget,
+            without_password: HashSet::new(),
+            remote: None,
+        });
+    }
+
+    let remote = RemoteApp::connect(&live.proxy, params).await?;
+    let (mut parsed, report, nzbget, mut secrets) = match remote.settings().await? {
+        RemoteSettings::Sabnzbd(config) => {
+            let (parsed, report) = import_sabnzbd_api_config(&config, preview_base_dir(live))
+                .map_err(|e| {
+                    (
+                        StatusCode::BAD_REQUEST,
+                        json!({"status":false,"error":redact_urls_in_text(&e.to_string())}),
+                    )
+                })?;
+            let mut lines = String::new();
+            push_setting_lines(&config, "", &mut lines);
+            let secrets = collect_ini_secrets(&parsed, &lines);
+            (parsed, report, false, secrets)
+        }
+        RemoteSettings::Nzbget(conf) => {
+            let (parsed, report, nzbget) = parse_upload(live, &conf)?;
+            let secrets = collect_ini_secrets(&parsed, &conf);
+            (parsed, report, nzbget, secrets)
+        }
+    };
+    push_secret(&mut secrets, remote.secret());
+
+    let typed: HashMap<String, String> = params
+        .get("server_passwords")
+        .and_then(|raw| serde_json::from_str(raw).ok())
+        .unwrap_or_default();
+    let mut without_password = HashSet::new();
+    for server in &mut parsed.servers {
+        if !report.masked_server_passwords.contains(&server.name) {
+            continue;
+        }
+        let known = live.servers.iter().find(|s| {
+            s.name == server.name && s.host == server.host && s.username == server.username
+        });
+        server.password = typed
+            .get(&server.name)
+            .filter(|password| !password.is_empty())
+            .or(known.map(|s| &s.password))
+            .cloned()
+            .unwrap_or_default();
+        if server.password.is_empty() {
+            without_password.insert(server.name.clone());
+        }
+        push_secret(&mut secrets, &server.password);
+    }
+    Ok(Source {
+        parsed,
+        report,
+        nzbget,
+        secrets,
+        without_password,
+        remote: Some(remote),
+    })
+}
+
+/// The text values of `value` as `key = value` lines.
+fn push_setting_lines(value: &Value, key: &str, out: &mut String) {
+    match value {
+        Value::Object(entries) => {
+            for (key, value) in entries {
+                push_setting_lines(value, key, out);
+            }
+        }
+        Value::Array(items) => {
+            for value in items {
+                push_setting_lines(value, key, out);
+            }
+        }
+        Value::String(text) => {
+            for text in text.lines() {
+                out.push_str(&format!("{key} = {text}\n"));
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Dry-run preview of a SABnzbd or NZBGet migration.
 /// Purely in-memory: performs zero disk writes, zero mutations, and redacts all secrets.
-pub(super) fn handle_migrate_preview(
+pub(super) async fn handle_migrate_preview(
     engine: &NzbEngine,
     params: &HashMap<String, String>,
     uploaded: Option<&(String, Vec<u8>)>,
 ) -> (StatusCode, Value) {
-    let ini_text = match extract_ini_text(params, uploaded) {
-        Ok(s) => s,
-        Err(resp) => return resp,
-    };
-
     let live_cfg = engine.config_snapshot();
-    let (parsed, report, nzbget) = match parse_upload(&live_cfg, &ini_text) {
-        Ok(v) => v,
+    let source = match load_source(&live_cfg, params, uploaded).await {
+        Ok(source) => source,
         Err(response) => return response,
     };
-    let secrets = collect_ini_secrets(&parsed, &ini_text);
+    let jobs = match &source.remote {
+        Some(remote) => match remote.jobs().await {
+            Ok(jobs) => Some(jobs),
+            Err(response) => return response,
+        },
+        None => None,
+    };
+    let Source {
+        parsed,
+        report,
+        nzbget,
+        secrets,
+        without_password,
+        ..
+    } = source;
     let mut warnings = scrub_warnings(&report.warnings, &secrets);
 
     let servers: Vec<Value> = parsed
@@ -668,6 +788,8 @@ pub(super) fn handle_migrate_preview(
             let exists = live_cfg.servers.iter().any(|e| e.name == s.name);
             json!({
                 "name": s.name,
+                "display_name": s.display_name,
+                "needs_password": without_password.contains(&s.name),
                 "host": s.host,
                 "port": s.port,
                 "connections": s.connections,
@@ -717,20 +839,22 @@ pub(super) fn handle_migrate_preview(
     let imported_key_set: HashSet<String> = report.imported_keys.iter().cloned().collect();
     let switches = build_switch_plan(&live_cfg, &parsed, &imported_key_set, &mut warnings);
 
-    (
-        StatusCode::OK,
-        json!({
-            "status": true,
-            "format": if nzbget { "nzbget" } else { "sabnzbd" },
-            "rss_feeds": parsed.rss_feeds.len(),
-            "schedules": parsed.schedules.len(),
-            "servers": servers,
-            "categories": categories,
-            "sorting": sorting,
-            "switches": switches,
-            "warnings": warnings,
-        }),
-    )
+    let mut preview = json!({
+        "status": true,
+        "format": if nzbget { "nzbget" } else { "sabnzbd" },
+        "rss_feeds": parsed.rss_feeds.len(),
+        "schedules": parsed.schedules.len(),
+        "servers": servers,
+        "categories": categories,
+        "sorting": sorting,
+        "switches": switches,
+        "warnings": warnings,
+    });
+    if let Some(jobs) = jobs {
+        preview["history"] = json!(jobs.history);
+        preview["queued"] = json!(jobs.queued);
+    }
+    (StatusCode::OK, preview)
 }
 
 #[derive(Default)]
@@ -752,28 +876,28 @@ struct MigrateApplyOutcome {
 /// Selectively apply a SABnzbd or NZBGet migration onto live configuration atomically,
 /// preserving existing credentials/host/port/url_base/directories/indexers, and syncing
 /// imported servers live into `engine.pool`.
-pub(super) fn handle_migrate_apply(
-    engine: &NzbEngine,
+pub(super) async fn handle_migrate_apply(
+    engine: &Arc<NzbEngine>,
     params: &HashMap<String, String>,
     uploaded: Option<&(String, Vec<u8>)>,
 ) -> (StatusCode, Value) {
-    let ini_text = match extract_ini_text(params, uploaded) {
-        Ok(s) => s,
-        Err(resp) => return resp,
-    };
-
     let import_servers = parse_bool_param(params.get("import_servers"), true);
     let import_categories = parse_bool_param(params.get("import_categories"), true);
     let import_sorting = parse_bool_param(params.get("import_sorting"), true);
     let import_switches = parse_bool_param(params.get("import_switches"), false);
     let overwrite_existing = parse_bool_param(params.get("overwrite_existing"), false);
 
-    let live_cfg = engine.config_snapshot();
-    let (parsed, report, nzbget) = match parse_upload(&live_cfg, &ini_text) {
-        Ok(v) => v,
+    let Source {
+        parsed,
+        report,
+        nzbget,
+        secrets,
+        without_password,
+        remote,
+    } = match load_source(&engine.config_snapshot(), params, uploaded).await {
+        Ok(source) => source,
         Err(response) => return response,
     };
-    let secrets = collect_ini_secrets(&parsed, &ini_text);
     let mut warnings = scrub_warnings(&report.warnings, &secrets);
     let parsed_cats = imported_categories(&parsed, &report);
     let imported_key_set: HashSet<String> = report.imported_keys.iter().cloned().collect();
@@ -821,19 +945,25 @@ pub(super) fn handle_migrate_apply(
 
         if import_servers {
             for srv in &parsed.servers {
-                if let Some(pos) = candidate.servers.iter().position(|e| e.name == srv.name) {
-                    if overwrite_existing {
-                        candidate.servers[pos] = srv.clone();
-                        out.imported_servers += 1;
-                        out.synced_servers.push(srv.clone());
-                    } else {
-                        out.skipped_servers += 1;
-                    }
-                } else {
-                    candidate.servers.push(srv.clone());
-                    out.imported_servers += 1;
-                    out.synced_servers.push(srv.clone());
+                let existing = candidate.servers.iter().position(|e| e.name == srv.name);
+                if existing.is_some() && !overwrite_existing {
+                    out.skipped_servers += 1;
+                    continue;
                 }
+                let mut srv = srv.clone();
+                if srv.enabled && without_password.contains(&srv.name) {
+                    srv.enabled = false;
+                    warnings.push(format!(
+                        "Server '{}' is turned off until you enter its password",
+                        srv.display_name
+                    ));
+                }
+                match existing {
+                    Some(pos) => candidate.servers[pos] = srv.clone(),
+                    None => candidate.servers.push(srv.clone()),
+                }
+                out.imported_servers += 1;
+                out.synced_servers.push(srv);
             }
         }
 
@@ -911,6 +1041,16 @@ pub(super) fn handle_migrate_apply(
         engine.sync_configured_server(&srv.name);
     }
 
+    let mut imported_history = 0;
+    if let Some(remote) = remote.filter(|_| parse_bool_param(params.get("import_history"), false)) {
+        let (added, stopped) = remote.import_history(engine).await;
+        imported_history = added;
+        if let Some(reason) = stopped {
+            let reason = scrub_secrets_in_text(failure_message(&reason), &secrets);
+            warnings.push(format!("History import stopped early: {reason}"));
+        }
+    }
+
     (
         StatusCode::OK,
         json!({
@@ -923,6 +1063,7 @@ pub(super) fn handle_migrate_apply(
                 "categories": outcome.imported_categories,
                 "sorting": outcome.imported_sorting,
                 "switches": outcome.imported_switches,
+                "history": imported_history,
             },
             "skipped": {
                 "rss_feeds": outcome.skipped_rss,

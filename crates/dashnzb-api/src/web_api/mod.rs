@@ -2,6 +2,7 @@ mod compat;
 mod helpers;
 mod integrations;
 mod migrate;
+mod migrate_remote;
 pub(crate) mod network_test;
 mod proxy_test;
 
@@ -201,8 +202,8 @@ pub(crate) async fn dispatch_web_api(
             })
             .await
         }
-        "migrate_preview" => migrate::handle_migrate_preview(engine, &params, uploaded),
-        "migrate_apply" => migrate::handle_migrate_apply(engine, &params, uploaded),
+        "migrate_preview" => migrate::handle_migrate_preview(engine, &params, uploaded).await,
+        "migrate_apply" => migrate::handle_migrate_apply(engine, &params, uploaded).await,
         _ => return None,
     };
     Some(res)

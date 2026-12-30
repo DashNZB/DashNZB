@@ -1,5 +1,5 @@
-use crate::client::NntpTransport;
 use crate::protocol::{NntpError, NntpResult};
+use crate::transport::{ensure_rustls_crypto_provider, NntpTransport};
 use base64::Engine;
 use dashnzb_core::config::{IpVersion, ProxyConfig};
 use std::net::{IpAddr, SocketAddr};
@@ -404,7 +404,7 @@ async fn connect_via_http_connect(
     let tcp = connect_proxy_endpoint(&parsed, proxy_port, "HTTP", family, source).await?;
     let mut stream = if parsed.scheme() == "https" {
         // Verify the proxy independently, even when the news server allows insecure TLS.
-        crate::client::ensure_rustls_crypto_provider();
+        ensure_rustls_crypto_provider();
         let mut roots =
             rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
         for cert in dashnzb_core::config::https_ca_roots(ca).map_err(NntpError::Proxy)? {
@@ -952,7 +952,7 @@ mod tests {
             parse_http_connect_proxy_endpoint("http://127.0.0.1:8080").unwrap();
         assert_eq!((host_8080.as_str(), port_8080), ("127.0.0.1", 8080));
 
-        crate::client::ensure_rustls_crypto_provider();
+        ensure_rustls_crypto_provider();
         let mut root = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
         root.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
         let ca_key = rcgen::KeyPair::generate().unwrap();

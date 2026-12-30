@@ -75,7 +75,7 @@ pub fn import_legacy_ini_with_context(
     let mut categories: HashMap<String, HashMap<String, String>> = HashMap::new();
     let mut sorters: HashMap<String, HashMap<String, String>> = HashMap::new();
     let mut rss_feeds: HashMap<String, HashMap<String, String>> = HashMap::new();
-    let mut rss_filters: HashMap<String, Vec<String>> = HashMap::new();
+    let mut rss_filters: HashMap<String, Vec<Vec<String>>> = HashMap::new();
     let mut apprise: HashMap<String, String> = HashMap::new();
     let mut nscript: HashMap<String, String> = HashMap::new();
     let mut ncenter: HashMap<String, String> = HashMap::new();
@@ -132,7 +132,16 @@ pub fn import_legacy_ini_with_context(
                 }
                 "rss" if !subsection.is_empty() => {
                     if key.starts_with("filter") {
-                        rss_filters.entry(subsection.clone()).or_default().push(val);
+                        rss_filters
+                            .entry(subsection.clone())
+                            .or_default()
+                            .push(split_ini_fields(raw_val));
+                    } else if key == "uri" {
+                        // A list: its quotes keep a URL that contains commas whole.
+                        rss_feeds
+                            .entry(subsection.clone())
+                            .or_default()
+                            .insert(key, raw_val.to_owned());
                     } else {
                         rss_feeds
                             .entry(subsection.clone())
@@ -960,13 +969,14 @@ pub fn import_legacy_ini_with_context(
     // Apply [rss]
     for fname in sorted_keys(&rss_feeds) {
         let map = &rss_feeds[&fname];
-        let uri = map.get("uri").cloned().unwrap_or_default();
-        if uri.is_empty() {
+        let mut uris = map.get("uri").map(|v| rss_uris(v)).unwrap_or_default();
+        if uris.is_empty() {
             report
                 .warnings
                 .push(format!("RSS feed '{fname}' missing URI; skipped"));
             continue;
         }
+        let uri = uris.remove(0);
         let filters = rss_filters
             .get(&fname)
             .map(|flines| {
@@ -979,7 +989,7 @@ pub fn import_legacy_ini_with_context(
         cfg.rss_feeds.push(RssFeedConfig {
             name: fname.clone(),
             uri,
-            uris: Vec::new(),
+            uris,
             enabled: ini_bool(map, "enable", true),
             category: map
                 .get("cat")
@@ -1230,8 +1240,24 @@ fn parse_rss_action_token(tok: &str) -> Option<RssFilterAction> {
     }
 }
 
-fn parse_legacy_rss_filter(line: &str) -> Option<RssFilterRule> {
-    let parts: Vec<&str> = line.split(',').map(|s| s.trim()).collect();
+/// The feed URLs of an `uri` list.
+fn rss_uris(raw: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for item in split_ini_list(raw) {
+        match out.last_mut() {
+            // An unquoted URL may itself contain commas (`cat=5030,5040`).
+            Some(last) if !item.contains("://") => {
+                last.push(',');
+                last.push_str(&item);
+            }
+            _ => out.push(item),
+        }
+    }
+    out
+}
+
+fn parse_legacy_rss_filter(parts: &[String]) -> Option<RssFilterRule> {
+    let parts: Vec<&str> = parts.iter().map(|s| s.trim()).collect();
     if parts.len() < 5 {
         return None;
     }
@@ -1270,6 +1296,30 @@ fn parse_legacy_rss_filter(line: &str) -> Option<RssFilterRule> {
         }
     }
     None
+}
+
+/// Split an INI list by position: unlike [`split_ini_list`] it keeps empty items.
+fn split_ini_fields(raw: &str) -> Vec<String> {
+    let mut out = vec![String::new()];
+    let mut quote: Option<char> = None;
+    for ch in raw.trim().chars() {
+        let cur = out.last_mut().expect("starts with one field");
+        match quote {
+            Some(q) if ch == q => quote = None,
+            Some(_) => cur.push(ch),
+            None if matches!(ch, '"' | '\'') && cur.trim().is_empty() => {
+                cur.clear();
+                quote = Some(ch);
+            }
+            None if ch == ',' => out.push(String::new()),
+            None => cur.push(ch),
+        }
+    }
+    // The whole line may be quoted as one value.
+    if let [only] = out.as_slice() {
+        return only.split(',').map(|s| s.trim().to_owned()).collect();
+    }
+    out.iter().map(|s| s.trim().to_owned()).collect()
 }
 
 fn split_ini_list(raw: &str) -> Vec<String> {

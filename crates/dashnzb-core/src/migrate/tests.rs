@@ -1099,3 +1099,28 @@ fn legacy_security_exceptions_are_reported_without_exposing_values() {
         assert!(!report.imported_keys.iter().any(|s| s == key));
     }
 }
+
+#[test]
+fn legacy_ini_rss_lists_keep_every_url_and_empty_filter_fields() {
+    let ini = r#"[rss]
+[[one]]
+uri = https://a.invalid/rss?cat=5030,5040&t=1,
+filter0 = "", "", "", A, *, -100, 1
+filter1 = tv, 3, "", R, "re:(720p|1080p),x", 1, 0
+[[two]]
+uri = "https://b.invalid/rss?cat=1,2", https://c.invalid/rss
+"#;
+    let (cfg, _) = import_legacy_ini(ini, "data".into()).unwrap();
+    let one = &cfg.rss_feeds[0];
+    assert_eq!(one.uri, "https://a.invalid/rss?cat=5030,5040&t=1");
+    assert!(one.uris.is_empty());
+    assert_eq!(one.filters.len(), 2);
+    assert_eq!(one.filters[0].category, None);
+    assert_eq!(one.filters[0].script, None);
+    assert_eq!(one.filters[1].category.as_deref(), Some("tv"));
+    assert_eq!(one.filters[1].pattern, "re:(720p|1080p),x");
+    assert!(!one.filters[1].enabled);
+    let two = &cfg.rss_feeds[1];
+    assert_eq!(two.uri, "https://b.invalid/rss?cat=1,2");
+    assert_eq!(two.uris, ["https://c.invalid/rss"]);
+}

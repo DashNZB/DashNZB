@@ -706,21 +706,15 @@ async fn load_source(
         if !report.masked_server_passwords.contains(&server.name) {
             continue;
         }
-        let known = live.servers.iter().find(|s| {
-            s.name == server.name
-                && s.username == server.username
-                && !server_target_changed(server, s)
-        });
-        server.password = typed
-            .get(&server.name)
-            .filter(|password| !password.is_empty())
-            .or(known.map(|s| &s.password))
-            .cloned()
-            .unwrap_or_default();
-        if server.password.is_empty() {
-            without_password.insert(server.name.clone());
+        match typed.get(&server.name) {
+            Some(password) if !password.is_empty() => {
+                server.password.clone_from(password);
+                push_secret(&mut secrets, password);
+            }
+            _ => {
+                without_password.insert(server.name.clone());
+            }
         }
-        push_secret(&mut secrets, &server.password);
     }
     Ok(Source {
         parsed,
@@ -730,6 +724,14 @@ async fn load_source(
         without_password,
         remote: Some(remote),
     })
+}
+
+/// The password `config` has for the same account on the same connection.
+fn stored_password(config: &Config, server: &ServerConfig) -> Option<String> {
+    let stored = config.servers.iter().find(|s| {
+        s.name == server.name && s.username == server.username && !server_target_changed(server, s)
+    })?;
+    (!stored.password.is_empty()).then(|| stored.password.clone())
 }
 
 /// The text values of `value` as `key = value` lines.
@@ -788,17 +790,23 @@ pub(super) async fn handle_migrate_preview(
         .iter()
         .map(|s| {
             let exists = live_cfg.servers.iter().any(|e| e.name == s.name);
+            let hidden = without_password.contains(&s.name);
+            let has_password = if hidden {
+                stored_password(&live_cfg, s).is_some()
+            } else {
+                !s.password.is_empty()
+            };
             json!({
                 "name": s.name,
                 "display_name": s.display_name,
-                "needs_password": without_password.contains(&s.name),
+                "needs_password": hidden && !has_password,
                 "host": s.host,
                 "port": s.port,
                 "connections": s.connections,
                 "ssl": s.ssl,
                 "priority": s.priority,
                 "enabled": s.enabled,
-                "has_password": !s.password.is_empty(),
+                "has_password": has_password,
                 "exists": exists,
             })
         })
@@ -893,7 +901,7 @@ pub(super) async fn handle_migrate_apply(
         parsed,
         report,
         nzbget,
-        secrets,
+        mut secrets,
         without_password,
         remote,
     } = match load_source(&engine.config_snapshot(), params, uploaded).await {
@@ -953,12 +961,17 @@ pub(super) async fn handle_migrate_apply(
                     continue;
                 }
                 let mut srv = srv.clone();
-                if srv.enabled && without_password.contains(&srv.name) {
-                    srv.enabled = false;
-                    warnings.push(format!(
-                        "Server '{}' is turned off until you enter its password",
-                        srv.display_name
-                    ));
+                if without_password.contains(&srv.name) {
+                    if let Some(password) = stored_password(candidate, &srv) {
+                        push_secret(&mut secrets, &password);
+                        srv.password = password;
+                    } else if srv.enabled {
+                        srv.enabled = false;
+                        warnings.push(format!(
+                            "Server '{}' is turned off until you enter its password",
+                            srv.display_name
+                        ));
+                    }
                 }
                 match existing {
                     Some(pos) => candidate.servers[pos] = srv.clone(),

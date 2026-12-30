@@ -404,6 +404,43 @@ async fn an_overwritten_server_keeps_its_known_password() {
 }
 
 #[tokio::test]
+async fn a_password_changed_during_the_import_is_kept() {
+    let api = TestApiHarness::new(false).await;
+    let store = |engine: &NzbEngine, password: &str| {
+        engine.update_config(|cfg| {
+            cfg.servers = vec![ServerConfig {
+                name: "news.main.invalid".into(),
+                host: "news.main.invalid".into(),
+                port: 563,
+                ssl: true,
+                username: "me".into(),
+                password: password.into(),
+                ..Default::default()
+            }];
+        });
+    };
+    store(&api.engine, "old-pass");
+    let (answer, engine) = (sabnzbd(0), api.engine.clone());
+    let (_mock, address) = Mock::start("/api", move |form| {
+        if form["mode"] == "get_config" {
+            store(&engine, "new-pass");
+        }
+        answer(form)
+    })
+    .await;
+    let source = [
+        ("source_app", "sabnzbd"),
+        ("source_url", address.as_str()),
+        ("source_key", API_KEY),
+        ("overwrite_existing", "1"),
+    ];
+    api.post_form_json("mode=migrate_apply", &source).await;
+    let cfg = api.engine.config_snapshot();
+    let main = cfg.servers.iter().find(|s| s.display_name == "Main");
+    assert_eq!(main.unwrap().password, "new-pass");
+}
+
+#[tokio::test]
 async fn nzbget_is_imported_with_its_passwords() {
     let (mock, address) = Mock::start("/jsonrpc", nzbget(false)).await;
     let api = TestApiHarness::new(false).await;

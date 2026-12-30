@@ -4,10 +4,22 @@
 
 ## Migration
 
-In the setup wizard, preview a local `nzbget.conf` or `sabnzbd.ini` and
-select the settings to import. Review warnings and check directory paths.
-Imported NZBGet feeds and schedules start disabled. Install trusted scripts
-separately.
+Open the setup wizard, or `/wizard` after setup, and choose where to import
+from. Preview the import, then select what to keep.
+
+| Source | What to enter |
+| --- | --- |
+| Running SABnzbd | Address and API key. The NZB key is not enough. |
+| Running NZBGet | Address, and the main username and password. |
+| Configuration file | A local `sabnzbd.ini` or `nzbget.conf`. |
+
+A running program also provides its history. Its queue is not imported, so let
+it finish those downloads first. SABnzbd does not share saved server passwords:
+enter them in the preview, or the servers are imported turned off. Plain HTTP
+works only for addresses on your own network.
+
+Review warnings and check directory paths. Imported NZBGet feeds and schedules
+start disabled. Install trusted scripts separately.
 
 For a standalone conversion, stop DashNZB and choose a **new** output file.
 The CLI can overwrite an existing configuration. Run one of these commands

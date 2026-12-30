@@ -4570,3 +4570,6 @@ body:has(.image-overlay) { overflow: hidden; }
 .volume-plot span { flex:1; background:var(--accent); opacity:.65; max-width:3rem; }
 .volume-plot { justify-content:center; gap:clamp(1px, .18vw, 3px); }
 .volume-plot .picked { opacity:1; background:var(--accent-text); outline:1px solid var(--accent-text); }
+
+.wiz-mig-list { margin:0; padding-inline-start:1.75rem; overflow-wrap:anywhere; }
+.wiz-mig-password { margin-block:.4rem .9rem; }

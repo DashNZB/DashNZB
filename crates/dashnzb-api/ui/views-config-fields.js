@@ -435,6 +435,20 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
     ],
   };
 
+  const TITLE_KEYS = {
+    bandwidth_max_bps: "bandwidth_max",
+    bandwidth_limit_bps: "bandwidth_max",
+    propagation_delay_mins: "propagation_delay",
+    recursive_unpack: "enable_recursive",
+  };
+
+  // The label a setting has on its Config page, or its key if it has none.
+  function settingTitle(name) {
+    const key = TITLE_KEYS[name] || name;
+    const field = Object.values(SEARCH_FIELDS).flat().find(([, keys]) => keys.split(" ").includes(key));
+    return field ? I18N.settingLabel(field[2], I18N.getLang()) : name;
+  }
+
   function findSettings(query, special) {
     const normalize = s => s.normalize("NFKC").toLowerCase().replace(/[_.-]+/g, " ").trim();
     if (!normalize(query)) return [];
@@ -908,5 +922,5 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
 
   }
 
-  return { bindConfigValidation, timingNote, settingTiming, hasTiming, bindClientKeys, queueChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch };
+  return { bindConfigValidation, timingNote, settingTiming, hasTiming, bindClientKeys, queueChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch, settingTitle };
 };

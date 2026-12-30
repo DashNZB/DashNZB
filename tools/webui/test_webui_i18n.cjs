@@ -263,7 +263,17 @@ function createWebUiHarness(options = {}) {
             "wiz-mig-switches",
             "wiz-mig-rss",
             "wiz-mig-schedules",
+            "wiz-mig-history",
             "wiz-mig-overwrite",
+            "wiz-mig-source-sabnzbd",
+            "wiz-mig-source-nzbget",
+            "wiz-mig-source-file",
+            "wiz-mig-url",
+            "wiz-mig-key",
+            "wiz-mig-username",
+            "wiz-mig-password",
+            "wiz-mig-pass-0",
+            "wiz-mig-pass-1",
           ]) {
             if (elements.has(childId)) elements.get(childId)._listeners.clear();
           }
@@ -675,6 +685,7 @@ test("clearAllSensitiveState resets wizard migration state, overwrite flag, and 
 
   // Clicking preview without selecting a file fails locally with no API call (wizardMigratePendingFile is null)
   fileInput.files = [];
+  getEl("wiz-mig-source-file").dispatch("click");
   getEl("wiz-migrate-preview-btn").dispatch("click");
   await new Promise((r) => setImmediate(r));
   assert.equal(calls.length, 2);
@@ -1127,7 +1138,7 @@ test("wizard migration locks file input and options during apply while keeping p
     ["migrate_preview:slow-a.ini", "migrate_preview:b.ini", "migrate_apply:b.ini"]
   );
 
-  // 3. When B.ini's apply resolves, completion is NOT discarded: metadata reloads, toast fires, wizard advances to step 3.
+  // 3. When B.ini's apply resolves, completion is NOT discarded: metadata reloads and the wizard advances to step 3.
   deferredApplyResolve({
     ok: true,
     data: { imported: { servers: 1, categories: 0, sorting: 0, switches: 0 } },
@@ -1136,8 +1147,186 @@ test("wizard migration locks file input and options during apply while keeping p
   await new Promise((r) => setImmediate(r));
 
   assert.equal(metadataReloads, 1);
-  assert.equal(toasts.length, 1);
+  assert.equal(toasts.length, 0);
   assert.match(getEl("panel-wizard").innerHTML, /Setup wizard \(step 3 of 3\)/);
+  assert.match(getEl("panel-wizard").innerHTML, /Setup complete\. Imported: Servers \(1\)/);
+});
+
+function migrationWizard(answer) {
+  const harness = createWebUiHarness();
+  const { window, getEl } = harness;
+  const app = window.NZB_APP;
+  const calls = [];
+  app.loadSharedMetadata = async () => {};
+  app.showToast = () => {};
+  app.apiRequest = async (mode, params, opts) => {
+    if (mode === "queue") return { ok: false };
+    calls.push({ mode, params: { ...params }, form: Object.fromEntries(opts.body.entries.map((e) => [e.name, e.value])) });
+    return answer(mode, calls.length);
+  };
+  const type = (id, value) => {
+    getEl(id).value = value;
+    getEl(id).dispatch("input");
+  };
+  const click = async (id) => {
+    getEl(id).dispatch("click");
+    await new Promise((r) => setImmediate(r));
+  };
+  window.NZB_VIEWS_MAIN.renderWizard();
+  return { ...harness, app, calls, type, click, html: () => getEl("panel-wizard").innerHTML };
+}
+
+const SAB_PREVIEW = {
+  format: "sabnzbd",
+  servers: [
+    { name: "srv-1", display_name: "Main <server>", host: "news.example.com", port: 563, enabled: true, exists: false, needs_password: true },
+    { name: "srv-2", display_name: "Backup", host: "backup.example.com", port: 563, enabled: false, exists: true, needs_password: true },
+    { name: "open.example.com", display_name: "open.example.com", host: "open.example.com", port: 119, enabled: true, exists: false, needs_password: false },
+  ],
+  categories: [], sorting: [], rss_feeds: 0, schedules: 0, history: 252, queued: 3,
+  switches: [
+    { name: "direct_unpack", current: true, incoming: true, action: "unchanged" },
+    { name: "bandwidth_limit_bps", current: 0, incoming: 10485760, action: "update" },
+    { name: "enable_unrar", current: true, incoming: false, action: "update" },
+  ],
+  warnings: ["Invalid quota_day for quota_period; keeping existing quota schedule"],
+};
+
+test("the wizard imports from a running SABnzbd with its address and API key", async () => {
+  const wizard = migrationWizard((mode) => (mode === "migrate_preview"
+    ? { ok: true, data: SAB_PREVIEW }
+    : { ok: true, data: { imported: { servers: 2, history: 250 }, warnings: [...SAB_PREVIEW.warnings, "Server 'Backup' is turned off until you enter its password"] } }));
+  const { calls, type, click, html, getEl } = wizard;
+  assert.match(html(), /id="wiz-mig-source-sabnzbd" aria-pressed="true"/);
+  assert.match(html(), /id="wiz-mig-url"/);
+  assert.match(html(), /id="wiz-mig-key"[^>]*/);
+  assert.doesNotMatch(html(), /id="wiz-mig-(username|password)"|id="wiz-migrate-file"/);
+
+  type("wiz-mig-url", "http://192.168.1.10:8080");
+  type("wiz-mig-key", "sab-secret-key");
+  await click("wiz-migrate-preview-btn");
+  assert.deepEqual(calls[0], {
+    mode: "migrate_preview",
+    params: {},
+    form: { source_app: "sabnzbd", source_url: "http://192.168.1.10:8080", source_key: "sab-secret-key" },
+  });
+  // The key stays in the field but never enters the markup or the request address.
+  assert.doesNotMatch(html(), /sab-secret-key/);
+  assert.equal(getEl("wiz-mig-key").value, "sab-secret-key");
+
+  assert.match(html(), /Servers \(3\)/);
+  assert.match(html(), /<strong>Main &lt;server&gt;<\/strong> news\.example\.com:563/);
+  assert.match(html(), /id="wiz-mig-history"[^>]*checked/);
+  assert.match(html(), /History \(252\)/);
+  assert.match(html(), /The queue of SABnzbd \(3\) is not imported/);
+  assert.match(html(), /id="wiz-mig-pass-row-0"[^>]* aria-label="Main &lt;server&gt;" >/);
+  assert.match(html(), /id="wiz-mig-pass-row-1"[^>]* hidden>/);
+  assert.doesNotMatch(html(), /id="wiz-mig-pass-2"|id="wiz-mig-(categories|sorting|rss|schedules)"/);
+  // Only settings that would change, under the names of their Config pages.
+  assert.match(html(), /Switches \(2\)/);
+  assert.match(html(), /<strong>Bandwidth limit<\/strong>: 0 B\/s → 10(\.0+)? MiB\/s/);
+  assert.match(html(), /<strong>Extract RAR archives<\/strong>: Yes → No/);
+  assert.doesNotMatch(html(), /direct_unpack|bandwidth_limit_bps/);
+
+  // The password of an existing server only matters once it is overwritten.
+  getEl("wiz-mig-overwrite").checked = true;
+  getEl("wiz-mig-overwrite").dispatch("change");
+  assert.equal(getEl("wiz-mig-pass-row-1").hidden, false);
+  getEl("wiz-mig-overwrite").checked = false;
+  getEl("wiz-mig-overwrite").dispatch("change");
+  assert.equal(getEl("wiz-mig-pass-row-1").hidden, true);
+
+  type("wiz-mig-pass-0", "news-password");
+  await click("wiz-migrate-apply-btn");
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].mode, "migrate_apply");
+  assert.deepEqual(calls[1].params, {});
+  const { form } = calls[1];
+  assert.equal(form.source_url, "http://192.168.1.10:8080");
+  assert.equal(form.source_key, "sab-secret-key");
+  assert.deepEqual(JSON.parse(form.server_passwords), { "srv-1": "news-password" });
+  assert.equal(form.import_history, "1");
+  assert.equal(form.import_servers, "1");
+  assert.equal(form.overwrite_existing, "0");
+
+  assert.match(html(), /Setup complete\. Imported: Servers \(2\) and History \(250\)/);
+  assert.match(html(), /Server &#39;Backup&#39; is turned off until you enter its password/);
+  // The preview has shown this one already.
+  assert.doesNotMatch(html(), /Invalid quota_day/);
+});
+
+test("the wizard imports from a running NZBGet with its username and password", async () => {
+  const { calls, type, click, html, getEl } = migrationWizard((mode) => (mode === "migrate_preview"
+    ? { ok: true, data: { format: "nzbget", servers: [], categories: [], sorting: [], switches: [], rss_feeds: 0, schedules: 0, history: 0, queued: 0, warnings: [] } }
+    : { ok: true, data: { imported: {} } }));
+  type("wiz-mig-url", "http://192.168.1.10:8080");
+  type("wiz-mig-key", "sab-secret-key");
+  await click("wiz-mig-source-nzbget");
+  assert.match(html(), /id="wiz-mig-source-nzbget" aria-pressed="true"/);
+  assert.match(html(), /http:\/\/192\.168\.1\.10:6789/);
+  assert.doesNotMatch(html(), /id="wiz-mig-key"/);
+  // Nothing typed for SABnzbd is sent to NZBGet.
+  assert.equal(getEl("wiz-mig-url").value, "");
+  type("wiz-mig-url", "nas.local:6789");
+  type("wiz-mig-username", "nzbget");
+  type("wiz-mig-password", "tegbzn6789");
+  await click("wiz-migrate-preview-btn");
+  assert.deepEqual(calls[0].form, {
+    source_app: "nzbget", source_url: "nas.local:6789", source_username: "nzbget", source_password: "tegbzn6789",
+  });
+  assert.doesNotMatch(html(), /tegbzn6789|id="wiz-mig-history"|is not imported/);
+  await click("wiz-migrate-apply-btn");
+  assert.equal(calls[1].form.source_password, "tegbzn6789");
+  assert.match(html(), /Setup complete\. Nothing was imported\./);
+});
+
+test("changing the address drops the preview and a late answer for the old one", async () => {
+  let answerLate;
+  const { calls, type, click, html, getEl, app, window } = migrationWizard((mode, n) => (n === 2
+    ? new Promise((resolve) => { answerLate = resolve; })
+    : { ok: true, data: SAB_PREVIEW }));
+  type("wiz-mig-url", "http://old:8080");
+  type("wiz-mig-key", "old-key");
+  await click("wiz-migrate-preview-btn");
+  assert.match(html(), /id="wiz-migrate-preview-out"/);
+  type("wiz-mig-pass-0", "typed-for-old");
+
+  type("wiz-mig-url", "http://new:8080");
+  assert.equal(getEl("wiz-migrate-preview-out").hidden, true);
+  // Importing needs a preview of the new address first.
+  await click("wiz-migrate-apply-btn");
+  assert.equal(calls.length, 1);
+
+  await click("wiz-migrate-preview-btn");
+  assert.equal(calls[1].form.source_url, "http://new:8080");
+  type("wiz-mig-key", "new-key");
+  assert.equal(getEl("wiz-migrate-preview-btn").disabled, false);
+  answerLate({ ok: true, data: SAB_PREVIEW });
+  await new Promise((r) => setImmediate(r));
+  await click("wiz-migrate-apply-btn");
+  assert.equal(calls.length, 2);
+
+  await click("wiz-migrate-preview-btn");
+  await click("wiz-migrate-apply-btn");
+  assert.equal(calls[3].form.source_key, "new-key");
+  assert.deepEqual(JSON.parse(calls[3].form.server_passwords), {});
+
+  // Signing out forgets the credentials.
+  app.clearAllSensitiveState();
+  window.NZB_VIEWS_MAIN.renderWizard();
+  assert.equal(getEl("wiz-mig-url").value, "");
+  assert.equal(getEl("wiz-mig-key").value, "");
+});
+
+test("a refused connection keeps the fields and shows the reason", async () => {
+  const { type, click, html, getEl } = migrationWizard(() => ({ ok: false, error: "SABnzbd rejected the API key" }));
+  type("wiz-mig-url", "http://192.168.1.10:8080");
+  type("wiz-mig-key", "wrong");
+  await click("wiz-migrate-preview-btn");
+  assert.match(html(), /role="alert"><span>SABnzbd rejected the API key/);
+  assert.equal(getEl("wiz-mig-url").value, "http://192.168.1.10:8080");
+  assert.equal(getEl("wiz-mig-key").value, "wrong");
+  assert.doesNotMatch(html(), /id="wiz-migrate-apply-btn"/);
 });
 
 test("server configuration loads pipeline rejection state from fullstatus", async () => {
@@ -3528,6 +3717,15 @@ const SERVER_MESSAGES = [
   "No enabled sorting rules configured",
   "Could not extract movie/TV/date metadata from sample name",
   "No enabled sorting rule matched the category and media type",
+  "Choose SABnzbd or NZBGet",
+  "Enter the API key of SABnzbd",
+  "This is the NZB key of SABnzbd. Enter the API key instead",
+  "SABnzbd refuses this host name. Enter its IP address instead",
+  "SABnzbd refuses access from this computer. Set External internet access to Full API in its settings",
+  "SABnzbd rejected the API key",
+  "NZBGet rejected the username or password",
+  "This NZBGet user cannot read all settings. Enter the main username and password of NZBGet",
+  "NZBGet scripts, extension settings and control credentials were not imported",
 ];
 
 // Messages the server assembles from separate literals, listed with each literal as written.

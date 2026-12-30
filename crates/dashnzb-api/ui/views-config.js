@@ -70,12 +70,13 @@
 
   const {
     timingNote, settingTiming, hasTiming,
-    bindClientKeys, queueChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, bindConfigValidation, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch,
+    bindClientKeys, queueChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, bindConfigValidation, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch, settingTitle,
   } = window.NZB_CONFIG_FIELDS(section => {
     creatingSection = section;
     invalidateAndRender();
   }, invalidateAndRender);
 
+  APP.settingTitle = settingTitle;
   document.addEventListener("invalid", handleInvalid, true);
 
   async function saveMiscPair(keyword, value) {

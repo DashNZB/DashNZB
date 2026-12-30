@@ -41,7 +41,8 @@ First public release.
 - Watch folders, RSS with rules, Newznab search, schedules, notifications and
   NZBGet extension scripts.
 - Built-in HTTPS with manual certificates or Let's Encrypt.
-- A setup wizard that imports `sabnzbd.ini` or `nzbget.conf`, shows the
+- A setup wizard that imports settings and history from a running SABnzbd or
+  NZBGet, or settings from `sabnzbd.ini` or `nzbget.conf`. It shows the
   download folders and their free space, offers the release check and daily
   backups, and gives the address for Sonarr, Radarr or Prowlarr.
   `dashnzb migrate` moves a SABnzbd queue and history.
@@ -58,7 +59,10 @@ First public release.
 ### Known limitations
 
 - Release binaries are Linux only. Build from source for macOS or Windows.
-- Queue and history import from SABnzbd uses the CLI and API JSON exports.
+- The setup wizard does not import queued jobs. A SABnzbd queue can be moved
+  with `dashnzb migrate` and an API JSON export.
+- SABnzbd does not share saved server passwords through its API. Enter them
+  during the import, or import `sabnzbd.ini` instead.
 - DashNZB has no built-in updater. The optional release check only notifies.
 
 [Unreleased]: https://github.com/dashnzb/dashnzb/compare/v0.1.0...HEAD

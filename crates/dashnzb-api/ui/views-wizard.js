@@ -364,222 +364,247 @@
       import_switches: false,
       import_rss: false,
       import_schedules: false,
+      import_history: true,
       overwrite_existing: false,
     };
   }
 
+  const MIGRATE_APPS = {
+    sabnzbd: { name: "SABnzbd", address: "http://192.168.1.10:8080" },
+    nzbget: { name: "NZBGet", address: "http://192.168.1.10:6789" },
+  };
+
   let lastWizardRenderKey = null;
   let wizardStep = 1;
   let wizardMigrateOpen = false;
+  // "sabnzbd" and "nzbget" read a running program, "file" reads its configuration file.
+  let wizardMigrateSource = "sabnzbd";
+  let wizardMigrateLogin = {};
+  let wizardMigratePasswords = {};
+  // The source fields behind the current preview. Importing sends the same ones.
+  let wizardMigrateEntries = null;
   let wizardMigratePendingFile = null;
   let wizardMigrateFileSeq = 0;
   let wizardMigratePreview = null;
   let wizardMigrateError = "";
   let wizardMigrateBusyMode = "";
   let wizardMigrateResult = null;
+  let wizardMigrateNotes = [];
   let wizardMigrateFlags = defaultWizardMigrateFlags();
   // Folders and free space shown on the last step, loaded once it opens.
   let wizardStorage = null;
 
-  function resetWizardMigrationState() {
-    wizardMigrateOpen = false;
-    wizardMigratePendingFile = null;
-    wizardMigratePreview = null;
-    wizardMigrateResult = null;
-    wizardMigrateError = "";
-    wizardMigrateBusyMode = "";
-    wizardMigrateFlags = defaultWizardMigrateFlags();
+  // A preview that is still loading belongs to the old source and is dropped.
+  function clearWizardMigratePreview() {
     wizardMigrateFileSeq += 1;
+    wizardMigrateBusyMode = "";
+    wizardMigratePreview = null;
+    wizardMigrateEntries = null;
+    wizardMigratePasswords = {};
+    wizardMigrateResult = null;
+    wizardMigrateNotes = [];
+    wizardMigrateError = "";
+    wizardMigrateFlags = defaultWizardMigrateFlags();
+  }
+
+  // Rendering while the user types would move the cursor, so this only hides what no
+  // longer matches the source fields.
+  function dropOutdatedMigratePreview() {
+    if (!wizardMigratePreview && !wizardMigrateBusyMode && !wizardMigrateError) return;
+    clearWizardMigratePreview();
+    for (const id of ["wiz-migrate-preview-out", "wiz-migrate-error"]) {
+      const outdated = document.getElementById(id);
+      if (outdated) outdated.hidden = true;
+    }
+    const button = document.getElementById("wiz-migrate-preview-btn");
+    button.disabled = false;
+    button.textContent = I18N.t("Preview Import");
+    lastWizardRenderKey = wizardRenderKey();
+  }
+
+  function setWizardMigrateFile(file) {
+    clearWizardMigratePreview();
+    wizardMigrateSource = "file";
+    wizardMigratePendingFile = file;
+  }
+
+  function resetWizardMigrationState() {
+    clearWizardMigratePreview();
+    wizardMigrateOpen = false;
+    wizardMigrateSource = "sabnzbd";
+    wizardMigrateLogin = {};
+    wizardMigratePendingFile = null;
     const fileInput = document.getElementById("wiz-migrate-file") || document.getElementById("wiz-mig-file");
     if (fileInput) fileInput.value = "";
     lastWizardRenderKey = null;
   }
 
-  function automationSummary(imported) {
-    if (!imported.rss_feeds && !imported.schedules) return "";
-    return ` ${I18N.t("RSS Feeds")} (${Number(imported.rss_feeds || 0)}) · ${I18N.t("Schedules")} (${Number(imported.schedules || 0)})`;
+  function importedSummary(imported) {
+    const items = [
+      [I18N.t("Servers"), imported.servers],
+      [I18N.t("Categories"), imported.categories],
+      [I18N.t("Sorting"), imported.sorting],
+      [I18N.t("Switches"), imported.switches],
+      [I18N.t("RSS Feeds"), imported.rss_feeds],
+      [I18N.t("Schedules"), imported.schedules],
+      [I18N.t("History"), imported.history],
+    ].filter(([, count]) => count > 0).map(([label, count]) => `${label} (${count})`);
+    if (!items.length) return I18N.t("Setup complete. Nothing was imported.");
+    const list = new Intl.ListFormat(I18N.locale(), { type: "conjunction" }).format(items);
+    return I18N.t("Setup complete. Imported: {items}", { items: list });
+  }
+
+  // Servers whose password the other program keeps to itself. Existing ones only
+  // need it when they are overwritten.
+  function migratePasswordHidden(server) {
+    return !wizardMigrateFlags.import_servers || (server.exists && !wizardMigrateFlags.overwrite_existing);
+  }
+
+  function renderWizardMigrateSource(disabled) {
+    const sources = [["sabnzbd", "SABnzbd"], ["nzbget", "NZBGet"], ["file", I18N.t("Configuration file")]];
+    const tabs = `<div class="segmented" role="group" aria-label="${esc(I18N.t("Import from"))}">
+        ${sources.map(([id, label]) => `<button type="button" class="seg-btn plain" id="wiz-mig-source-${id}" aria-pressed="${wizardMigrateSource === id}" ${disabled ? "disabled" : ""}>${esc(label)}</button>`).join("")}
+      </div>`;
+    if (wizardMigrateSource === "file") {
+      const fileName = (wizardMigratePendingFile && wizardMigratePendingFile.name) || "";
+      return `${tabs}
+        <label class="field">
+          <span>sabnzbd.ini, nzbget.conf</span>
+          <input id="wiz-migrate-file" type="file" accept=".ini,.conf,.txt" ${disabled ? "disabled" : ""} />
+        </label>
+        ${fileName ? `<div class="muted">${esc(I18N.t("Selected file: {name}", { name: fileName }))}</div>` : ""}`;
+    }
+    const address = APP.uiField({ id: "wiz-mig-url", label: I18N.t("Address"), example: MIGRATE_APPS[wizardMigrateSource].address, autocomplete: "off", disabled });
+    const login = wizardMigrateSource === "sabnzbd"
+      ? APP.uiField({ id: "wiz-mig-key", type: "password", autocomplete: "new-password", label: I18N.t("API Key"), help: I18N.t("Shown in SABnzbd under Config, General"), disabled })
+      : `<div class="grid-2">
+          ${APP.uiField({ id: "wiz-mig-username", label: I18N.t("Username"), autocomplete: "off", disabled })}
+          ${APP.uiField({ id: "wiz-mig-password", type: "password", autocomplete: "new-password", label: I18N.t("Password"), disabled })}
+        </div>`;
+    return `${tabs}${address}${login}`;
+  }
+
+  function renderWizardMigratePreview() {
+    const pv = wizardMigratePreview;
+    if (!pv) return "";
+    const isApplying = wizardMigrateBusyMode === "apply";
+    const pill = (text) => ` <span class="pill">${esc(text)}</span>`;
+    const existing = (item) => (item.exists ? pill(I18N.t("Existing")) : "");
+    const group = (id, flag, label, count, rows = [], help = "") => {
+      if (!count) return "";
+      const check = uiCheck({ id, label: `${label} (${Number(count)})`, checked: wizardMigrateFlags[flag], disabled: isApplying });
+      return `<div class="stack">
+          ${help ? `<div class="field-heading">${check}<button type="button" class="plain field-help" aria-label="${esc(`${I18N.t("Help")}: ${label}`)}" title="${esc(help)}"><span aria-hidden="true">i</span></button></div>` : check}
+          ${rows.length ? `<ul class="muted wiz-mig-list">${rows.map((row) => `<li>${row}</li>`).join("")}</ul>` : ""}
+        </div>`;
+    };
+    const listed = (id, flag, label, items, row) => group(id, flag, label, items?.length, (items || []).map(row));
+    const switches = (pv.switches || []).filter((item) => item.action !== "unchanged");
+    const switchValue = (name, value) => {
+      if (typeof value === "boolean") return I18N.t(value ? "Yes" : "No");
+      if (Array.isArray(value)) return value.join(", ") || "–";
+      if (typeof value === "number" && name.endsWith("_bps")) return I18N.formatSpeed(value);
+      if (typeof value === "number" && /_bytes$|^quota_size$/.test(name)) return I18N.formatBytes(value);
+      return String(value ?? "") || "–";
+    };
+    const off = I18N.t("Turned off until you enable them");
+    const warnings = pv.warnings || [];
+    return `<div class="stack" id="wiz-migrate-preview-out">
+         ${listed("wiz-mig-servers", "import_servers", I18N.t("Servers"), pv.servers, (s, i) => {
+           const name = s.display_name || s.name;
+           const address = `${s.host}:${s.port}`;
+           return `<strong>${esc(name)}</strong>${name === s.host ? "" : ` ${esc(address)}`}${s.enabled ? "" : pill(I18N.t("Disabled"))}${existing(s)}
+             ${s.needs_password ? `<div id="wiz-mig-pass-row-${i}" class="wiz-mig-password" role="group" aria-label="${esc(name)}" ${migratePasswordHidden(s) ? "hidden" : ""}>${APP.uiField({
+               id: `wiz-mig-pass-${i}`,
+               type: "password",
+               autocomplete: "new-password",
+               label: I18N.t("Password"),
+               help: I18N.t("SABnzbd does not share saved passwords. Without it the server is imported turned off."),
+               disabled: isApplying,
+             })}</div>` : ""}`;
+         })}
+         ${listed("wiz-mig-categories", "import_categories", I18N.t("Categories"), pv.categories, (c) => `<strong>${esc(c.name)}</strong> ${esc(c.dir || "")}${existing(c)}`)}
+         ${pv.format === "nzbget" ? "" : listed("wiz-mig-sorting", "import_sorting", I18N.t("Sorting"), pv.sorting, (r) => `<strong>${esc(r.name)}</strong>${r.is_active ? "" : pill(I18N.t("Disabled"))}${existing(r)}`)}
+         ${listed("wiz-mig-switches", "import_switches", I18N.t("Switches"), switches, (item) => `<strong>${esc(APP.settingTitle(item.name))}</strong>: ${esc(switchValue(item.name, item.current))} → ${esc(switchValue(item.name, item.incoming))}`)}
+         ${group("wiz-mig-rss", "import_rss", I18N.t("RSS Feeds"), pv.rss_feeds, [], off)}
+         ${group("wiz-mig-schedules", "import_schedules", I18N.t("Schedules"), pv.schedules, [], off)}
+         ${group("wiz-mig-history", "import_history", I18N.t("History"), pv.history)}
+         ${uiCheck({ id: "wiz-mig-overwrite", label: I18N.t("Overwrite existing entries with same name"), checked: wizardMigrateFlags.overwrite_existing, disabled: isApplying })}
+         ${pv.queued > 0 ? `<div class="banner warn"><span>${esc(I18N.t("The queue of {app} ({count}) is not imported. Let {app} finish those downloads.", { app: MIGRATE_APPS[pv.format].name, count: Number(pv.queued) }))}</span></div>` : ""}
+         ${migrateWarnings(warnings)}
+         <div class="row">
+           <button type="button" class="primary" id="wiz-migrate-apply-btn" ${wizardMigrateBusyMode ? "disabled" : ""}>${esc(isApplying ? I18N.t("Importing…") : I18N.t("Import Selected Items"))}</button>
+         </div>
+       </div>`;
+  }
+
+  function migrateWarnings(warnings) {
+    if (!warnings.length) return "";
+    return `<div class="banner warn">
+        <div class="stack">
+          <strong>${esc(I18N.t("Warnings"))}</strong>
+          <ul class="wiz-mig-list">${warnings.map((w) => `<li>${esc(I18N.message(w))}</li>`).join("")}</ul>
+        </div>
+      </div>`;
   }
 
   function renderWizardMigrateCard() {
-    const isApplying = wizardMigrateBusyMode === "apply";
-    const isBusy = wizardMigrateBusyMode !== "";
-    const pv = wizardMigratePreview;
-    const srvs = (pv && pv.servers) || [];
-    const cats = (pv && pv.categories) || [];
-    const sortRules = (pv && pv.sorting) || [];
-    const switches = Array.isArray(pv && pv.switches) ? pv.switches : [];
-    const fmtSwitchVal = (val) => {
-      if (typeof val === "boolean") return val ? I18N.t("Yes") : I18N.t("No");
-      return String(val ?? "");
-    };
-    const warns = (pv && pv.warnings) || [];
-    const previewHtml = pv
-      ? `<div class="stack" id="wiz-migrate-preview-out">
-           <div class="banner ok">
-             <span>${esc(I18N.t("Dry-run preview: {servers} servers, {categories} categories, {sorting} sorting rules", { servers: srvs.length, categories: cats.length, sorting: sortRules.length }))}</span>
-           </div>
-           ${
-             srvs.length
-               ? `<div class="stack">
-                    <strong>${esc(I18N.t("Servers"))} (${srvs.length})</strong>
-                    <ul class="muted" style="margin:0;padding-left:18px;">
-                      ${srvs
-                        .map((s) => {
-                          const flags = [
-                            s.ssl ? "TLS" : I18N.t("Plain"),
-                            `${s.connections} ${I18N.t("Connections")}`,
-                            `${I18N.t("Priority")} ${s.priority}`,
-                            s.enabled ? I18N.t("Enabled") : I18N.t("Disabled"),
-                            s.has_password ? I18N.t("Password set") : "",
-                            s.exists ? I18N.t("Existing") : "",
-                          ]
-                            .filter(Boolean)
-                            .join(" · ");
-                          return `<li><strong>${esc(s.name)}</strong> — ${esc(s.host)}:${esc(s.port)} (${esc(flags)})</li>`;
-                        })
-                        .join("")}
-                    </ul>
-                  </div>`
-               : ""
-           }
-           ${
-             cats.length
-               ? `<div class="stack">
-                    <strong>${esc(I18N.t("Categories"))} (${cats.length})</strong>
-                    <ul class="muted" style="margin:0;padding-left:18px;">
-                      ${cats
-                        .map((c) => {
-                          const extra = [c.dir || "", c.exists ? I18N.t("Existing") : ""]
-                            .filter(Boolean)
-                            .join(" · ");
-                          return `<li><strong>${esc(c.name)}</strong>${extra ? ` — ${esc(extra)}` : ""}</li>`;
-                        })
-                        .join("")}
-                    </ul>
-                  </div>`
-               : ""
-           }
-           ${
-             sortRules.length
-               ? `<div class="stack">
-                    <strong>${esc(I18N.t("Sorting"))} (${sortRules.length})</strong>
-                    <ul class="muted" style="margin:0;padding-left:18px;">
-                      ${sortRules
-                        .map((r) => {
-                          const extra = [
-                            r.sort_type || "generic",
-                            r.is_active ? I18N.t("Enabled") : I18N.t("Disabled"),
-                            r.exists ? I18N.t("Existing") : "",
-                          ]
-                            .filter(Boolean)
-                            .join(" · ");
-                          return `<li><strong>${esc(r.name)}</strong> (${esc(extra)})</li>`;
-                        })
-                        .join("")}
-                    </ul>
-                  </div>`
-               : ""
-           }
-           ${
-             switches.length
-               ? `<div class="stack">
-                    <strong>${esc(I18N.t("Switches"))} (${switches.length})</strong>
-                    <ul class="muted" style="margin:0;padding-left:18px;">
-                      ${switches
-                        .map((item) => {
-                          const cur = fmtSwitchVal(item.current);
-                          const inc = fmtSwitchVal(item.incoming);
-                          return `<li><strong>${esc(item.name)}</strong>: ${esc(cur)} → ${esc(inc)}</li>`;
-                        })
-                        .join("")}
-                    </ul>
-                  </div>`
-               : ""
-           }
-           ${
-             warns.length
-               ? `<div class="banner warn">
-                    <div class="stack">
-                      <strong>${esc(I18N.t("Warnings"))}</strong>
-                      <ul style="margin:0;padding-left:18px;">
-                        ${warns.map((w) => `<li>${esc(w)}</li>`).join("")}
-                      </ul>
-                    </div>
-                  </div>`
-               : ""
-           }
-           <div class="stack">
-             ${uiCheck({ id: "wiz-mig-servers", label: I18N.t("Import Servers"), checked: wizardMigrateFlags.import_servers, disabled: isApplying })}
-             ${uiCheck({ id: "wiz-mig-categories", label: I18N.t("Import Categories"), checked: wizardMigrateFlags.import_categories, disabled: isApplying })}
-             ${pv.format === "nzbget" ? "" : uiCheck({ id: "wiz-mig-sorting", label: I18N.t("Import Sorting Rules"), checked: wizardMigrateFlags.import_sorting, disabled: isApplying })}
-             ${uiCheck({ id: "wiz-mig-switches", label: I18N.t("Import Switches"), checked: wizardMigrateFlags.import_switches, disabled: isApplying })}
-             ${pv.rss_feeds > 0 ? uiCheck({ id: "wiz-mig-rss", label: I18N.t("RSS Feeds") + " (" + Number(pv.rss_feeds) + ")", checked: wizardMigrateFlags.import_rss, disabled: isApplying }) : ""}
-             ${pv.schedules > 0 ? uiCheck({ id: "wiz-mig-schedules", label: I18N.t("Schedules") + " (" + Number(pv.schedules) + ")", checked: wizardMigrateFlags.import_schedules, disabled: isApplying }) : ""}
-             ${uiCheck({ id: "wiz-mig-overwrite", label: I18N.t("Overwrite existing entries with same name"), checked: wizardMigrateFlags.overwrite_existing, disabled: isApplying })}
-           </div>
-           <div class="row">
-             <button type="button" class="primary" id="wiz-migrate-apply-btn" ${isBusy || !wizardMigratePendingFile ? "disabled" : ""}>${esc(I18N.t("Apply Migration"))}</button>
-           </div>
-         </div>`
-      : "";
-
-    const migFileName = (wizardMigratePendingFile && wizardMigratePendingFile.name) || "";
+    const isPreviewing = wizardMigrateBusyMode === "preview";
     return `
       <details id="wiz-migrate-card" class="card" style="margin-top:12px;" ${wizardMigrateOpen ? "open" : ""}>
         <summary style="cursor:pointer;font-weight:600;">${esc(I18N.t("Import from SABnzbd or NZBGet"))}</summary>
         <div class="stack" style="margin-top:12px;">
-          <p class="muted">${esc(I18N.t("Preview settings and choose what to import. Passwords and keys stay hidden. Existing download directories are preserved. Imported RSS feeds and schedules start disabled."))}</p>
-          <p class="muted">${textWithCode("Queue and history are not imported here. To move them, stop DashNZB and run {command} with queue and history JSON from the SABnzbd API.", { command: "dashnzb migrate --queue queue.json --history history.json" })}</p>
-          <label class="field">
-            <span>sabnzbd.ini / nzbget.conf</span>
-            <input id="wiz-migrate-file" type="file" accept=".ini,.conf,.txt" ${isApplying ? "disabled" : ""} />
-          </label>
-          ${migFileName ? `<div class="muted">${esc(I18N.t("Selected file: {name}", { name: migFileName }))}</div>` : ""}
-          <div class="row">
-            <button type="button" class="secondary" id="wiz-migrate-preview-btn" ${isBusy ? "disabled" : ""}>${esc(I18N.t("Preview Import"))}</button>
-          </div>
-          ${wizardMigrateError ? `<div class="banner danger" role="alert"><span>${esc(wizardMigrateError)}</span></div>` : ""}
-          ${previewHtml}
+          <form class="stack" novalidate>
+            ${renderWizardMigrateSource(wizardMigrateBusyMode === "apply")}
+            <div class="row">
+              <button type="submit" class="secondary" id="wiz-migrate-preview-btn" ${wizardMigrateBusyMode ? "disabled" : ""}>${esc(isPreviewing ? I18N.t("Loading preview…") : I18N.t("Preview Import"))}</button>
+            </div>
+          </form>
+          ${wizardMigrateError ? `<div class="banner danger" id="wiz-migrate-error" role="alert"><span>${esc(wizardMigrateError)}</span></div>` : ""}
+          ${renderWizardMigratePreview()}
         </div>
       </details>
     `;
   }
 
+  function failWizardMigration(message) {
+    wizardMigrateError = message;
+    wizardMigratePreview = null;
+    wizardMigrateOpen = true;
+    renderWizard();
+  }
+
+  function migrateForm(entries) {
+    const form = new FormData();
+    for (const entry of entries) form.append(...entry);
+    return form;
+  }
+
   async function previewWizardMigration() {
     if (wizardMigrateBusyMode) return;
-    const fileInput = document.getElementById("wiz-migrate-file");
-    const picked = (fileInput && fileInput.files && fileInput.files[0]) || null;
-    if (picked && picked !== wizardMigratePendingFile) {
-      wizardMigratePendingFile = picked;
-      wizardMigrateFileSeq += 1;
-      wizardMigratePreview = null;
-      wizardMigrateResult = null;
-      wizardMigrateFlags = defaultWizardMigrateFlags();
-    }
-    const file = wizardMigratePendingFile;
-    if (!file) {
-      wizardMigrateError = I18N.t("Select a configuration file.");
-      wizardMigrateOpen = true;
-      renderWizard();
-      return;
-    }
-    if (file.size > 512 * 1024) {
-      wizardMigrateError = I18N.t("The file exceeds the 512 KiB limit.");
-      wizardMigratePreview = null;
-      wizardMigrateOpen = true;
-      renderWizard();
-      return;
+    let entries;
+    if (wizardMigrateSource === "file") {
+      const picked = document.getElementById("wiz-migrate-file")?.files?.[0];
+      if (picked && picked !== wizardMigratePendingFile) setWizardMigrateFile(picked);
+      const file = wizardMigratePendingFile;
+      if (!file) return failWizardMigration(I18N.t("Select a configuration file."));
+      if (file.size > 512 * 1024) return failWizardMigration(I18N.t("The file exceeds the 512 KiB limit."));
+      entries = [["ini_file", file, file.name || "sabnzbd.ini"]];
+    } else {
+      entries = [
+        ["source_app", wizardMigrateSource],
+        ...Object.entries(wizardMigrateLogin).map(([field, value]) => [`source_${field}`, value]),
+      ];
     }
     const startIdentity = APP.getIdentitySeq();
     const startFileSeq = wizardMigrateFileSeq;
+    const focusId = document.activeElement?.id;
     wizardMigrateBusyMode = "preview";
     wizardMigrateError = "";
     wizardMigrateOpen = true;
     renderWizard();
     try {
-      const fd = new FormData();
-      fd.append("ini_file", file, file.name || "sabnzbd.ini");
-      const res = await APP.apiRequest("migrate_preview", {}, { method: "POST", body: fd });
+      const res = await APP.apiRequest("migrate_preview", {}, { method: "POST", body: migrateForm(entries) });
       if (APP.getIdentitySeq() !== startIdentity || wizardMigrateFileSeq !== startFileSeq) return;
       if (res.stale) return;
       if (!res.ok) {
@@ -587,6 +612,7 @@
         wizardMigrateError = res.error || I18N.t("Failed to preview migration");
       } else {
         wizardMigratePreview = res.data;
+        wizardMigrateEntries = entries;
         wizardMigrateError = "";
       }
     } catch (err) {
@@ -597,34 +623,26 @@
       if (APP.getIdentitySeq() === startIdentity && wizardMigrateFileSeq === startFileSeq) {
         wizardMigrateBusyMode = "";
         renderWizard();
+        // The render replaced the field or button that started the preview.
+        if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
       }
     }
   }
 
   async function applyWizardMigration() {
-    if (wizardMigrateBusyMode || !wizardMigratePendingFile) return;
-    const file = wizardMigratePendingFile;
-    if (file.size > 512 * 1024) {
-      wizardMigrateError = I18N.t("The file exceeds the 512 KiB limit.");
-      wizardMigrateOpen = true;
-      renderWizard();
-      return;
-    }
+    if (wizardMigrateBusyMode || !wizardMigratePreview) return;
+    const seen = wizardMigratePreview.warnings || [];
     const startIdentity = APP.getIdentitySeq();
     const startFileSeq = wizardMigrateFileSeq;
     wizardMigrateBusyMode = "apply";
     wizardMigrateError = "";
     renderWizard();
     try {
-      const fd = new FormData();
-      fd.append("ini_file", file, file.name || "sabnzbd.ini");
-      fd.append("import_servers", wizardMigrateFlags.import_servers ? "1" : "0");
-      fd.append("import_categories", wizardMigrateFlags.import_categories ? "1" : "0");
-      fd.append("import_sorting", wizardMigrateFlags.import_sorting ? "1" : "0");
-      fd.append("import_switches", wizardMigrateFlags.import_switches ? "1" : "0");
-      fd.append("import_rss", wizardMigrateFlags.import_rss ? "1" : "0");
-      fd.append("import_schedules", wizardMigrateFlags.import_schedules ? "1" : "0");
-      fd.append("overwrite_existing", wizardMigrateFlags.overwrite_existing ? "1" : "0");
+      const fd = migrateForm([
+        ...wizardMigrateEntries,
+        ...Object.entries(wizardMigrateFlags).map(([flag, on]) => [flag, on ? "1" : "0"]),
+        ["server_passwords", JSON.stringify(wizardMigratePasswords)],
+      ]);
       const res = await APP.apiRequest("migrate_apply", {}, { method: "POST", body: fd });
       if (APP.getIdentitySeq() !== startIdentity || wizardMigrateFileSeq !== startFileSeq) return;
       if (res.stale) return;
@@ -633,29 +651,19 @@
         APP.showToast(wizardMigrateError, "danger", true);
         return;
       }
-      const imp = (res.data && res.data.imported) || {};
-      wizardMigrateResult = imp;
-      wizardMigratePendingFile = null;
-      wizardMigratePreview = null;
-      wizardMigrateError = "";
-      wizardMigrateFlags = defaultWizardMigrateFlags();
-      const fileInput = document.getElementById("wiz-migrate-file");
-      if (fileInput) fileInput.value = "";
       await APP.loadSharedMetadata();
       if (APP.getIdentitySeq() !== startIdentity || wizardMigrateFileSeq !== startFileSeq) return;
-      if (APP.state.authInfo && Number(imp.servers || 0) > 0) {
+      const { imported = {}, warnings = [] } = res.data || {};
+      if (APP.state.authInfo && Number(imported.servers || 0) > 0) {
         APP.state.authInfo.needs_setup = false;
       }
-      APP.showToast(
-        I18N.t("Migration applied: {servers} servers, {categories} categories, {sorting} sorting rules, {switches} switches imported.", {
-          servers: imp.servers || 0,
-          categories: imp.categories || 0,
-          sorting: imp.sorting || 0,
-          switches: imp.switches || 0,
-        }) + automationSummary(imp),
-        "ok"
-      );
+      clearWizardMigratePreview();
+      wizardMigrateLogin = {};
+      wizardMigratePendingFile = null;
+      wizardMigrateResult = imported;
+      wizardMigrateNotes = warnings.filter((w) => !seen.includes(w));
       wizardStep = 3;
+      renderWizard();
     } catch (err) {
       if (APP.getIdentitySeq() !== startIdentity || wizardMigrateFileSeq !== startFileSeq) return;
       wizardMigrateError = (err && err.message) || I18N.t("Failed to apply migration");
@@ -681,13 +689,7 @@
         if (wizardMigrateBusyMode === "apply") return;
         const picked = fileInput.files && fileInput.files[0];
         if (!picked) return;
-        wizardMigratePendingFile = picked;
-        wizardMigrateFileSeq += 1;
-        wizardMigrateBusyMode = "";
-        wizardMigratePreview = null;
-        wizardMigrateResult = null;
-        wizardMigrateError = "";
-        wizardMigrateFlags = defaultWizardMigrateFlags();
+        setWizardMigrateFile(picked);
         wizardMigrateOpen = true;
         renderWizard();
       });
@@ -695,10 +697,43 @@
 
     const previewBtn = document.getElementById("wiz-migrate-preview-btn");
     if (previewBtn) {
-      previewBtn.addEventListener("click", () => {
+      // Enter in a field also arrives here as a click.
+      previewBtn.addEventListener("click", (ev) => {
+        ev.preventDefault();
         previewWizardMigration();
       });
     }
+
+    for (const source of [...Object.keys(MIGRATE_APPS), "file"]) {
+      const button = document.getElementById(`wiz-mig-source-${source}`);
+      button?.addEventListener("click", () => {
+        if (wizardMigrateBusyMode === "apply" || wizardMigrateSource === source) return;
+        clearWizardMigratePreview();
+        wizardMigrateSource = source;
+        wizardMigrateLogin = {};
+        wizardMigratePendingFile = null;
+        renderWizard();
+        document.getElementById(`wiz-mig-source-${source}`).focus();
+      });
+    }
+
+    // Typed values are kept here, never in the markup, because each render replaces the inputs.
+    const keepTyped = (id, store, key, changed = () => {}) => {
+      const input = document.getElementById(id);
+      if (!input) return;
+      input.value = store[key] || "";
+      input.addEventListener("input", () => {
+        store[key] = input.value;
+        changed();
+      });
+    };
+    if (wizardMigrateSource !== "file") {
+      for (const field of wizardMigrateSource === "sabnzbd" ? ["url", "key"] : ["url", "username", "password"]) {
+        keepTyped(`wiz-mig-${field}`, wizardMigrateLogin, field, dropOutdatedMigratePreview);
+      }
+    }
+    const withoutPassword = (wizardMigratePreview?.servers || []).map((server, i) => [server, i]).filter(([server]) => server.needs_password);
+    for (const [server, i] of withoutPassword) keepTyped(`wiz-mig-pass-${i}`, wizardMigratePasswords, server.name);
 
     const flagMap = [
       ["wiz-mig-servers", "import_servers"],
@@ -707,6 +742,7 @@
       ["wiz-mig-switches", "import_switches"],
       ["wiz-mig-rss", "import_rss"],
       ["wiz-mig-schedules", "import_schedules"],
+      ["wiz-mig-history", "import_history"],
       ["wiz-mig-overwrite", "overwrite_existing"],
     ];
     for (const [elId, key] of flagMap) {
@@ -718,6 +754,9 @@
             return;
           }
           wizardMigrateFlags = { ...wizardMigrateFlags, [key]: !!cb.checked };
+          for (const [server, i] of withoutPassword) {
+            document.getElementById(`wiz-mig-pass-row-${i}`).hidden = migratePasswordHidden(server);
+          }
         });
       }
     }
@@ -805,16 +844,15 @@
     });
   }
 
-  function renderWizard() {
-    const panel = document.getElementById("panel-wizard");
-    if (!panel || panel.hidden) return;
+  function wizardRenderKey() {
     const prefs = window.NZB_PREFS.get();
-    const wizKey = JSON.stringify({
+    return JSON.stringify({
       step: wizardStep,
       lang: I18N.renderKey(),
       theme: prefs.theme,
       skin: prefs.skin,
       migOpen: wizardMigrateOpen,
+      migSource: wizardMigrateSource,
       migFile: (wizardMigratePendingFile && wizardMigratePendingFile.name) || "",
       migFileSeq: wizardMigrateFileSeq,
       migPreview: wizardMigratePreview,
@@ -823,6 +861,13 @@
       migFlags: wizardMigrateFlags,
       migRes: wizardMigrateResult,
     });
+  }
+
+  function renderWizard() {
+    const panel = document.getElementById("panel-wizard");
+    if (!panel || panel.hidden) return;
+    const prefs = window.NZB_PREFS.get();
+    const wizKey = wizardRenderKey();
     if (wizKey === lastWizardRenderKey) return;
     lastWizardRenderKey = wizKey;
     panel.innerHTML = `
@@ -880,17 +925,13 @@
                  </form>
                  ${renderWizardMigrateCard()}
                </div>`
-            : `<div class="stack">
+            : `<div class="stack" style="margin-top:12px;">
                  <div class="banner ok"><span>${esc(
                    wizardMigrateResult
-                     ? I18N.t("Setup complete! Imported {servers} servers, {categories} categories, {sorting} sorting rules, and {switches} switches.", {
-                         servers: wizardMigrateResult.servers || 0,
-                         categories: wizardMigrateResult.categories || 0,
-                         sorting: wizardMigrateResult.sorting || 0,
-                         switches: wizardMigrateResult.switches || 0,
-                       }) + automationSummary(wizardMigrateResult)
+                     ? importedSummary(wizardMigrateResult)
                      : I18N.t("Setup complete. Server settings saved.")
                  )}</span></div>
+                 ${migrateWarnings(wizardMigrateNotes)}
                  ${renderWizardFinish()}
                  <div class="row">
                    <button type="button" class="primary" id="wiz-go-queue">${esc(I18N.t("Open Queue"))}</button>
@@ -970,6 +1011,7 @@
           return;
         }
         wizardMigrateResult = null;
+        wizardMigrateNotes = [];
         await APP.loadSharedMetadata();
         if (APP.state.authInfo) APP.state.authInfo.needs_setup = false;
         wizardStep = 3;

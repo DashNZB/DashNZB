@@ -357,6 +357,18 @@
     "Database error: {error}",
     "Saved notification channel '{name}' not found",
     "RSS feed '{name}' not found",
+    // Importing from a running SABnzbd or NZBGet
+    "Enter the address of {app}",
+    "Invalid address. Example: http://192.168.1.10:{port}",
+    "Refusing to send API credentials over insecure HTTP to remote host '{host}'; use HTTPS",
+    "{origin} redirects to {target}. Enter that address instead",
+    "{app} was not found at {origin}",
+    "The certificate of {origin} is not trusted",
+    "No answer from {origin}. Check the address and that {app} is running",
+    "{app} answered with HTTP status {status}",
+    "Cannot read the answer of {app}",
+    "Server '{name}' is turned off until you enter its password",
+    "History import stopped early: {reason}",
   ];
   const NESTED_MESSAGES = new Set(["reason", "error", "detail"]);
   let serverPatterns = null;

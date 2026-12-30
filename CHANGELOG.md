@@ -15,6 +15,12 @@ change configuration or API behaviour; such changes are listed under
   the Newznab parameters `t`, `cat`, `season`, `ep` and the ID fields.
 - Browsers can add DashNZB as a search engine through `/opensearch.xml`.
 
+### Changed
+
+- Direct Unpack uses up to three CPU cores for RAR archives stored without
+  compression and unpacks them up to 1.7 times as fast (measured on an Apple
+  M5 Max).
+
 ### Fixed
 
 - Unpacking RAR5 archives that contain large program files (over 16 MiB) no

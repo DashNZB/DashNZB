@@ -29,6 +29,10 @@ use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+mod pipeline;
+
+const READ_BUF_BYTES: u64 = 1024 * 1024;
+
 struct DirectUnpackOutputSink {
     out_file: Option<BufWriter<File>>,
     hasher: crc32fast::Hasher,
@@ -103,6 +107,7 @@ enum ChunkSliceControl {
     Stop,
 }
 
+/// `on_slice` may replace the buffer it is given, for example to pass it to another thread.
 #[inline]
 fn stream_volume_chunk_slices(
     ch: &RarChunkHeaderRef,
@@ -110,7 +115,7 @@ fn stream_volume_chunk_slices(
     reader: &mut Option<(PathBuf, File)>,
     read_buf: &mut Vec<u8>,
     plain_buf: &mut Vec<u8>,
-    mut on_slice: impl FnMut(&[u8]) -> Result<ChunkSliceControl>,
+    mut on_slice: impl FnMut(&mut Vec<u8>) -> Result<ChunkSliceControl>,
 ) -> Result<bool> {
     // Retain the kernel read-ahead state across members of this volume only.
     // Use ordinary buffered reads so recently written pages are shared with
@@ -124,24 +129,22 @@ fn stream_volume_chunk_slices(
         *reader = Some((ch.volume_path.clone(), file));
     }
     let (_, vf) = reader.as_mut().unwrap();
-    if read_buf.is_empty() {
-        read_buf.resize(1024 * 1024, 0);
-    }
     vf.seek(SeekFrom::Start(ch.data_offset))?;
     let mut remaining = ch.pack_size;
     while remaining > 0 {
-        let to_read = (read_buf.len() as u64).min(remaining) as usize;
-        let n = vf.read(&mut read_buf[..to_read])?;
+        read_buf.resize(remaining.min(READ_BUF_BYTES) as usize, 0);
+        let n = vf.read(read_buf)?;
         if n == 0 {
             return Ok(false);
         }
         remaining -= n as u64;
-        let slice: &[u8] = if let Some(ref mut aes) = aes_stream {
+        read_buf.truncate(n);
+        let slice = if let Some(ref mut aes) = aes_stream {
             plain_buf.clear();
-            aes.decrypt_into(&read_buf[..n], plain_buf);
-            plain_buf
+            aes.decrypt_into(read_buf, plain_buf);
+            &mut *plain_buf
         } else {
-            &read_buf[..n]
+            &mut *read_buf
         };
         if !slice.is_empty() && matches!(on_slice(slice)?, ChunkSliceControl::Stop) {
             break;
@@ -1108,28 +1111,30 @@ impl SingleSetDirectUnpacker {
                     );
                     return Ok(false);
                 }
-                let unp_unknown = entry.spec.unp_unknown;
-                let unpacked_size = entry.spec.unpacked_size;
                 let sink = &mut entry.sink;
-                let full_chunk = stream_volume_chunk_slices(
-                    &ch,
-                    &mut entry.aes_stream,
-                    &mut reader,
-                    &mut crypto.read_buf,
-                    &mut plain_buf,
-                    |slice| {
-                        let write_len = if unp_unknown {
-                            slice.len()
-                        } else {
-                            let rem_unp = unpacked_size.saturating_sub(sink.written);
-                            (slice.len() as u64).min(rem_unp) as usize
-                        };
-                        if write_len > 0 {
-                            sink.write_plain_chunk(&slice[..write_len], &crypto.nested_par2_cache)?;
-                        }
-                        Ok(ChunkSliceControl::Continue)
-                    },
-                )?;
+                let cache = &crypto.nested_par2_cache;
+                let mut rem_unp = if entry.spec.unp_unknown {
+                    u64::MAX
+                } else {
+                    entry.spec.unpacked_size.saturating_sub(sink.written)
+                };
+                let full_chunk = sink.write_stored(ch.pack_size, cache, |write| {
+                    stream_volume_chunk_slices(
+                        &ch,
+                        &mut entry.aes_stream,
+                        &mut reader,
+                        &mut crypto.read_buf,
+                        &mut plain_buf,
+                        |slice| {
+                            slice.truncate(rem_unp.min(slice.len() as u64) as usize);
+                            rem_unp -= slice.len() as u64;
+                            if !slice.is_empty() {
+                                write(slice)?;
+                            }
+                            Ok(ChunkSliceControl::Continue)
+                        },
+                    )
+                })?;
                 if !full_chunk {
                     let written = entry.sink.written;
                     let expected = entry.spec.unpacked_size;

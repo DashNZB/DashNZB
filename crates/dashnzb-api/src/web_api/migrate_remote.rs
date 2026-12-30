@@ -99,7 +99,8 @@ impl RemoteApp {
         proxy: &ProxyConfig,
         params: &HashMap<String, String>,
     ) -> Result<Self, Failure> {
-        let param = |name: &str| params.get(name).map(|v| v.trim()).unwrap_or_default();
+        let entered = |name: &str| params.get(name).map(String::as_str).unwrap_or_default();
+        let param = |name: &str| entered(name).trim();
         let app = match param("source_app") {
             "sabnzbd" => App::Sabnzbd,
             "nzbget" => App::Nzbget,
@@ -111,7 +112,8 @@ impl RemoteApp {
         }
         let secret = match app {
             App::Sabnzbd => param("source_key"),
-            App::Nzbget => param("source_password"),
+            // Spaces around the username and password of NZBGet count.
+            App::Nzbget => entered("source_password"),
         };
         if app == App::Sabnzbd && secret.is_empty() {
             return Err(failure("Enter the API key of SABnzbd"));
@@ -135,7 +137,7 @@ impl RemoteApp {
             app,
             client,
             endpoint: address.clone(),
-            username: param("source_username").to_owned(),
+            username: entered("source_username").to_owned(),
             secret: secret.to_owned(),
             found: false,
         };

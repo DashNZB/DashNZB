@@ -12,7 +12,8 @@ use std::collections::HashMap;
 
 const API_KEY: &str = "SENTINEL_FULL_KEY_0011223344";
 const NZB_KEY: &str = "SENTINEL_NZB_KEY_5566778899";
-const LOGIN: (&str, &str) = ("control", "SENTINEL_CONTROL_PASS");
+/// NZBGet accepts spaces around both.
+const LOGIN: (&str, &str) = ("control ", " SENTINEL_CONTROL_PASS ");
 
 type Form = HashMap<String, String>;
 type Handler = dyn Fn(&Form) -> Response + Send + Sync;

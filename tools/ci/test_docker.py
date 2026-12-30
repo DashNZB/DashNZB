@@ -1,5 +1,7 @@
-"""Offline checks for the Dockerfile and the container entrypoint."""
+"""Offline checks for the Dockerfile and the container scripts."""
 
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -7,6 +9,15 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class DockerFiles(unittest.TestCase):
+    @unittest.skipIf(sys.platform == "win32", "needs sh and bash")
+    def test_scripts_are_valid_shell(self):
+        for shell, script in (("sh", "entrypoint.sh"), ("bash", "smoke-test.sh")):
+            with self.subTest(script=script):
+                result = subprocess.run(
+                    [shell, "-n", ROOT / "docker" / script], capture_output=True, text=True
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_entrypoint_keeps_the_owner_of_an_existing_data_directory(self):
         entrypoint = (ROOT / "docker/entrypoint.sh").read_text(encoding="utf-8")
         self.assertIn('chown_if_root_owned "$DATA_DIR" "$TARGET_UID" "$TARGET_GID"', entrypoint)

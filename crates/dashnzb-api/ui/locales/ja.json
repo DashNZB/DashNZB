@@ -1158,6 +1158,7 @@
   "{app} was not found at {origin}": "{origin} に {app} が見つかりません",
   "This is the NZB key of SABnzbd. Enter the API key instead": "これは SABnzbd の NZB キーです。API キーを入力してください",
   "The certificate of {origin} is not trusted": "{origin} の証明書は信頼されていません",
+  "Trust Certificate and Preview": "証明書を信頼してプレビュー",
   "No answer from {origin}. Check the address and that {app} is running": "{origin} から応答がありません。アドレスと、{app} が動作していることを確認してください",
   "{app} answered with HTTP status {status}": "{app} が HTTP ステータス {status} を返しました",
   "SABnzbd refuses this host name. Enter its IP address instead": "SABnzbd がこのホスト名を拒否しました。IP アドレスを入力してください",

@@ -387,6 +387,8 @@
   let wizardMigrateFileSeq = 0;
   let wizardMigratePreview = null;
   let wizardMigrateError = "";
+  // The last preview failed only because of a certificate that the user may trust.
+  let wizardMigrateCanTrust = false;
   let wizardMigrateBusyMode = "";
   let wizardMigrateResult = null;
   let wizardMigrateNotes = [];
@@ -404,6 +406,7 @@
     wizardMigrateResult = null;
     wizardMigrateNotes = [];
     wizardMigrateError = "";
+    wizardMigrateCanTrust = false;
     wizardMigrateFlags = defaultWizardMigrateFlags();
   }
 
@@ -560,7 +563,7 @@
               <button type="submit" class="secondary" id="wiz-migrate-preview-btn" ${wizardMigrateBusyMode ? "disabled" : ""}>${esc(isPreviewing ? I18N.t("Loading preview…") : I18N.t("Preview Import"))}</button>
             </div>
           </form>
-          ${wizardMigrateError ? `<div class="banner danger" id="wiz-migrate-error" role="alert"><span>${esc(wizardMigrateError)}</span></div>` : ""}
+          ${wizardMigrateError ? `<div class="banner danger" id="wiz-migrate-error" role="alert"><span>${esc(wizardMigrateError)}</span>${wizardMigrateCanTrust ? `<button type="button" class="secondary sm" id="wiz-mig-trust">${esc(I18N.t("Trust Certificate and Preview"))}</button>` : ""}</div>` : ""}
           ${renderWizardMigratePreview()}
         </div>
       </details>
@@ -601,6 +604,7 @@
     const focusId = document.activeElement?.id;
     wizardMigrateBusyMode = "preview";
     wizardMigrateError = "";
+    wizardMigrateCanTrust = false;
     wizardMigrateOpen = true;
     renderWizard();
     try {
@@ -610,6 +614,7 @@
       if (!res.ok) {
         wizardMigratePreview = null;
         wizardMigrateError = res.error || I18N.t("Failed to preview migration");
+        wizardMigrateCanTrust = !!res.data?.can_trust_certificate;
       } else {
         wizardMigratePreview = res.data;
         wizardMigrateEntries = entries;
@@ -704,6 +709,13 @@
       });
     }
 
+    document.getElementById("wiz-mig-trust")?.addEventListener("click", () => {
+      wizardMigrateLogin.trust_certificate = "1";
+      // This button goes away with the message.
+      previewBtn.focus();
+      previewWizardMigration();
+    });
+
     for (const source of [...Object.keys(MIGRATE_APPS), "file"]) {
       const button = document.getElementById(`wiz-mig-source-${source}`);
       button?.addEventListener("click", () => {
@@ -729,7 +741,11 @@
     };
     if (wizardMigrateSource !== "file") {
       for (const field of wizardMigrateSource === "sabnzbd" ? ["url", "key"] : ["url", "username", "password"]) {
-        keepTyped(`wiz-mig-${field}`, wizardMigrateLogin, field, dropOutdatedMigratePreview);
+        keepTyped(`wiz-mig-${field}`, wizardMigrateLogin, field, () => {
+          // Another address has another certificate.
+          if (field === "url") delete wizardMigrateLogin.trust_certificate;
+          dropOutdatedMigratePreview();
+        });
       }
     }
     const withoutPassword = (wizardMigratePreview?.servers || []).map((server, i) => [server, i]).filter(([server]) => server.needs_password);

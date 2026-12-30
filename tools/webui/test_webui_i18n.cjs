@@ -274,6 +274,7 @@ function createWebUiHarness(options = {}) {
             "wiz-mig-password",
             "wiz-mig-pass-0",
             "wiz-mig-pass-1",
+            "wiz-mig-trust",
           ]) {
             if (elements.has(childId)) elements.get(childId)._listeners.clear();
           }
@@ -1326,7 +1327,35 @@ test("a refused connection keeps the fields and shows the reason", async () => {
   assert.match(html(), /role="alert"><span>SABnzbd rejected the API key/);
   assert.equal(getEl("wiz-mig-url").value, "http://192.168.1.10:8080");
   assert.equal(getEl("wiz-mig-key").value, "wrong");
-  assert.doesNotMatch(html(), /id="wiz-migrate-apply-btn"/);
+  assert.doesNotMatch(html(), /id="wiz-migrate-apply-btn"|id="wiz-mig-trust"/);
+});
+
+test("the wizard trusts a certificate only when asked, and only for that address", async () => {
+  const { calls, type, click, html, getEl } = migrationWizard((mode, n) => (calls[n - 1].form.source_trust_certificate
+    ? { ok: true, data: mode === "migrate_preview" ? SAB_PREVIEW : { imported: { servers: 2 } } }
+    : { ok: false, error: "not trusted", data: { status: false, error: "not trusted", can_trust_certificate: true } }));
+  type("wiz-mig-url", "https://nas.lan:9090");
+  type("wiz-mig-key", "sab-secret-key");
+  await click("wiz-migrate-preview-btn");
+  assert.equal("source_trust_certificate" in calls[0].form, false);
+  assert.match(html(), /not trusted<\/span><button[^>]* id="wiz-mig-trust">Trust Certificate and Preview</);
+
+  await click("wiz-mig-trust");
+  assert.equal(calls[1].form.source_trust_certificate, "1");
+  assert.match(html(), /id="wiz-migrate-preview-out"/);
+  assert.doesNotMatch(html(), /id="wiz-mig-trust"/);
+  // The other fields can change without asking again.
+  type("wiz-mig-key", "new-key");
+  await click("wiz-migrate-preview-btn");
+  assert.equal(calls[2].form.source_trust_certificate, "1");
+
+  type("wiz-mig-url", "https://other.lan:9090");
+  await click("wiz-migrate-preview-btn");
+  assert.equal("source_trust_certificate" in calls[3].form, false);
+  await click("wiz-mig-trust");
+  await click("wiz-migrate-apply-btn");
+  assert.equal(calls[5].mode, "migrate_apply");
+  assert.equal(calls[5].form.source_trust_certificate, "1");
 });
 
 test("server configuration loads pipeline rejection state from fullstatus", async () => {

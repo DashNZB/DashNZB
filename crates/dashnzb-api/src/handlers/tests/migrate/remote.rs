@@ -52,6 +52,44 @@ impl Mock {
     }
 }
 
+/// Puts HTTPS in front of `address`, with a certificate of a new authority. Returns the
+/// new address and the certificate of the authority.
+async fn with_https(address: String) -> (String, String) {
+    use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair, KeyUsagePurpose};
+    dashnzb_engine::http_client::ensure_rustls_crypto_provider();
+    let mut authority = CertificateParams::default();
+    authority.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    authority.key_usages = vec![KeyUsagePurpose::KeyCertSign];
+    let authority_key = KeyPair::generate().unwrap();
+    let authority = authority.self_signed(&authority_key).unwrap();
+    let key = KeyPair::generate().unwrap();
+    let certificate = CertificateParams::new(vec!["127.0.0.1".into()])
+        .unwrap()
+        .signed_by(&key, &authority, &authority_key)
+        .unwrap();
+    let key = rustls::pki_types::PrivatePkcs8KeyDer::from(key.serialize_der());
+    let tls = rustls::ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(vec![certificate.der().clone()], key.into())
+        .unwrap();
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(tls));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let https = format!("https://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let (acceptor, address) = (acceptor.clone(), address.clone());
+            tokio::spawn(async move {
+                let Ok(mut stream) = acceptor.accept(stream).await else {
+                    return;
+                };
+                let mut plain = tokio::net::TcpStream::connect(address).await.unwrap();
+                let _ = tokio::io::copy_bidirectional(&mut stream, &mut plain).await;
+            });
+        }
+    });
+    (https, authority.pem())
+}
+
 async fn serve(State(mock): State<Mock>, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
     let mut fields: Form = match serde_json::from_slice::<Value>(&body) {
         Ok(rpc) => [
@@ -594,6 +632,59 @@ async fn refused_connections_say_what_to_change() {
         "This NZBGet user cannot read all settings. Enter the main username and password of NZBGet"
     );
     assert_eq!(api.engine.config_snapshot().servers.len(), 1);
+}
+
+#[tokio::test]
+async fn an_unknown_certificate_is_trusted_only_on_request() {
+    let (mock, address) = Mock::start("/api", sabnzbd(0)).await;
+    let (address, authority) = with_https(address).await;
+    let api = TestApiHarness::new(false).await;
+    let source = [
+        ("source_app", "sabnzbd"),
+        ("source_url", address.as_str()),
+        ("source_key", API_KEY),
+    ];
+
+    for mode in ["mode=migrate_preview", "mode=migrate_apply"] {
+        let refused = api.post_form_resp(mode, &source).await;
+        assert_eq!(refused.status(), 400);
+        let refused: Value = refused.json().await.unwrap();
+        let message = format!("The certificate of {address} is not trusted");
+        assert_eq!(refused["error"], message);
+        assert_eq!(refused["can_trust_certificate"], true);
+    }
+    assert!(mock.seen.lock().is_empty());
+
+    let mut trusted = source.to_vec();
+    trusted.push(("source_trust_certificate", "1"));
+    let preview = api.post_form_json("mode=migrate_preview", &trusted).await;
+    assert_eq!(preview["history"], 250);
+
+    // A known authority needs no exception.
+    api.engine
+        .update_config(|cfg| cfg.proxy.https_ca_pem = authority);
+    let preview = api.post_form_json("mode=migrate_preview", &source).await;
+    assert_eq!(preview["history"], 250);
+}
+
+#[tokio::test]
+async fn certificates_outside_the_local_network_are_always_verified() {
+    let (_mock, address) = Mock::start("/api", sabnzbd(0)).await;
+    let (address, _authority) = with_https(address).await;
+    for (target, trusted) in [
+        ("https://nas.lan", true),
+        ("https://sab.example.com", false),
+    ] {
+        let client = dashnzb_engine::http_client::build_http_client_for_own_app(
+            &Default::default(),
+            &target.parse().unwrap(),
+            10,
+            true,
+        )
+        .unwrap();
+        let answer = client.get(&address).send().await;
+        assert_eq!(answer.is_ok(), trusted, "{target}");
+    }
 }
 
 #[tokio::test]

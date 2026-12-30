@@ -1,5 +1,6 @@
 //! Reads settings and history from a running SABnzbd or NZBGet.
 
+use super::helpers::parse_bool_param;
 use axum::http::StatusCode;
 use dashnzb_core::config::ProxyConfig;
 use dashnzb_core::migrate::{nzbget_history_record, sabnzbd_history_record};
@@ -130,8 +131,13 @@ impl RemoteApp {
                 address.host_str().unwrap_or_default()
             ))
         })?;
-        let client = build_http_client_for_own_app(proxy, &address, REQUEST_TIMEOUT_SECS)
-            .map_err(|e| failure(e.to_string()))?;
+        let client = build_http_client_for_own_app(
+            proxy,
+            &address,
+            REQUEST_TIMEOUT_SECS,
+            parse_bool_param(params.get("source_trust_certificate"), false),
+        )
+        .map_err(|e| failure(e.to_string()))?;
 
         let mut remote = Self {
             app,
@@ -391,7 +397,10 @@ impl RemoteApp {
             let e = e.without_url();
             tracing::warn!(component = "migrate", %origin, error = ?e, "request failed");
             if is_certificate_error(&e) {
-                failure(format!("The certificate of {origin} is not trusted"))
+                let mut refusal = failure(format!("The certificate of {origin} is not trusted"));
+                // The wizard offers to trust it. Elsewhere that has no effect.
+                refusal.1["can_trust_certificate"] = is_local_or_lan_host(&self.endpoint).into();
+                refusal
             } else {
                 failure(format!(
                     "No answer from {origin}. Check the address and that {} is running",

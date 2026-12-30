@@ -1158,6 +1158,7 @@
   "{app} was not found at {origin}": "{app} is niet gevonden op {origin}",
   "This is the NZB key of SABnzbd. Enter the API key instead": "Dit is de NZB-sleutel van SABnzbd. Voer de API-sleutel in",
   "The certificate of {origin} is not trusted": "Het certificaat van {origin} wordt niet vertrouwd",
+  "Trust Certificate and Preview": "Certificaat vertrouwen en voorbeeld bekijken",
   "No answer from {origin}. Check the address and that {app} is running": "Geen antwoord van {origin}. Controleer het adres en of {app} actief is",
   "{app} answered with HTTP status {status}": "{app} antwoordde met HTTP-status {status}",
   "SABnzbd refuses this host name. Enter its IP address instead": "SABnzbd weigert deze hostnaam. Voer het IP-adres in",

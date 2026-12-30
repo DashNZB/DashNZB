@@ -1158,6 +1158,7 @@
   "{app} was not found at {origin}": "{origin}에서 {app}을(를) 찾을 수 없습니다",
   "This is the NZB key of SABnzbd. Enter the API key instead": "SABnzbd의 NZB 키입니다. API 키를 입력하세요",
   "The certificate of {origin} is not trusted": "{origin}의 인증서를 신뢰할 수 없습니다",
+  "Trust Certificate and Preview": "인증서를 신뢰하고 미리보기",
   "No answer from {origin}. Check the address and that {app} is running": "{origin}에서 응답이 없습니다. 주소와 {app} 실행 여부를 확인하세요",
   "{app} answered with HTTP status {status}": "{app}이(가) HTTP 상태 {status}(으)로 응답했습니다",
   "SABnzbd refuses this host name. Enter its IP address instead": "SABnzbd가 이 호스트 이름을 거부합니다. IP 주소를 입력하세요",

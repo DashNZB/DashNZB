@@ -1158,6 +1158,7 @@
   "{app} was not found at {origin}": "{app} non trovato su {origin}",
   "This is the NZB key of SABnzbd. Enter the API key instead": "Questa è la chiave NZB di SABnzbd. Inserisci la chiave API",
   "The certificate of {origin} is not trusted": "Il certificato di {origin} non è attendibile",
+  "Trust Certificate and Preview": "Considera attendibile il certificato e mostra anteprima",
   "No answer from {origin}. Check the address and that {app} is running": "Nessuna risposta da {origin}. Controlla l'indirizzo e che {app} sia in esecuzione",
   "{app} answered with HTTP status {status}": "{app} ha risposto con lo stato HTTP {status}",
   "SABnzbd refuses this host name. Enter its IP address instead": "SABnzbd rifiuta questo nome host. Inserisci il suo indirizzo IP",

@@ -1158,6 +1158,7 @@
   "{app} was not found at {origin}": "{app} не найден по адресу {origin}",
   "This is the NZB key of SABnzbd. Enter the API key instead": "Это ключ NZB SABnzbd. Введите ключ API",
   "The certificate of {origin} is not trusted": "Сертификат {origin} не является доверенным",
+  "Trust Certificate and Preview": "Доверять сертификату и открыть предпросмотр",
   "No answer from {origin}. Check the address and that {app} is running": "{origin} не отвечает. Проверьте адрес и убедитесь, что {app} запущен",
   "{app} answered with HTTP status {status}": "{app} вернул статус HTTP {status}",
   "SABnzbd refuses this host name. Enter its IP address instead": "SABnzbd отклоняет это имя узла. Введите IP-адрес",

@@ -185,15 +185,17 @@ pub fn build_http_client_no_redirect(
 }
 
 /// Client for another program of the user, without redirects. One on the local network is
-/// reached without a proxy and may sign its own certificate: plain HTTP is allowed there too.
+/// reached without a proxy, and only there can `trust_certificate` skip the verification.
 pub fn build_http_client_for_own_app(
     proxy: &ProxyConfig,
     target: &url::Url,
     timeout_secs: u64,
+    trust_certificate: bool,
 ) -> Result<reqwest::Client> {
     let local = is_local_or_lan_host(target);
     let direct = ProxyConfig {
         no_proxy: vec!["*".into()],
+        https_ca_pem: proxy.https_ca_pem.clone(),
         ..ProxyConfig::default()
     };
     build_http_client_with_redirect_policy(
@@ -201,7 +203,7 @@ pub fn build_http_client_for_own_app(
         target.as_str(),
         timeout_secs,
         reqwest::redirect::Policy::none(),
-        !local,
+        !(local && trust_certificate),
     )
 }
 

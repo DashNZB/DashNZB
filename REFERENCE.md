@@ -16,7 +16,8 @@ from. Preview the import, then select what to keep.
 A running program also provides its history. Its queue is not imported, so let
 it finish those downloads first. SABnzbd does not share saved server passwords:
 enter them in the preview, or the servers are imported turned off. Plain HTTP
-works only for addresses on your own network.
+works only for addresses on your own network. If a program there signs its own
+HTTPS certificate, the wizard asks before it trusts it.
 
 Review warnings and check directory paths. Imported NZBGet feeds and schedules
 start disabled. Install trusted scripts separately.

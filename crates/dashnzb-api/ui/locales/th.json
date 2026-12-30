@@ -1158,6 +1158,7 @@
   "{app} was not found at {origin}": "ไม่พบ {app} ที่ {origin}",
   "This is the NZB key of SABnzbd. Enter the API key instead": "นี่คือคีย์ NZB ของ SABnzbd ให้กรอกคีย์ API แทน",
   "The certificate of {origin} is not trusted": "ใบรับรองของ {origin} ไม่น่าเชื่อถือ",
+  "Trust Certificate and Preview": "เชื่อถือใบรับรองและดูตัวอย่าง",
   "No answer from {origin}. Check the address and that {app} is running": "{origin} ไม่ตอบกลับ ตรวจสอบที่อยู่และตรวจสอบว่า {app} กำลังทำงาน",
   "{app} answered with HTTP status {status}": "{app} ตอบกลับด้วยสถานะ HTTP {status}",
   "SABnzbd refuses this host name. Enter its IP address instead": "SABnzbd ปฏิเสธชื่อโฮสต์นี้ ให้กรอกที่อยู่ IP แทน",

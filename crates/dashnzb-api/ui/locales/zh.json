@@ -1158,6 +1158,7 @@
   "{app} was not found at {origin}": "在 {origin} 未找到 {app}",
   "This is the NZB key of SABnzbd. Enter the API key instead": "这是 SABnzbd 的 NZB 密钥，请改填 API 密钥",
   "The certificate of {origin} is not trusted": "{origin} 的证书不受信任",
+  "Trust Certificate and Preview": "信任证书并预览",
   "No answer from {origin}. Check the address and that {app} is running": "{origin} 没有响应。请检查地址，并确认 {app} 正在运行",
   "{app} answered with HTTP status {status}": "{app} 返回了 HTTP 状态 {status}",
   "SABnzbd refuses this host name. Enter its IP address instead": "SABnzbd 拒绝此主机名，请改填 IP 地址",

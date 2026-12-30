@@ -4,6 +4,7 @@ mod integrations;
 mod migrate;
 mod migrate_remote;
 pub(crate) mod network_test;
+mod own_app;
 mod proxy_test;
 
 pub(crate) use helpers::{

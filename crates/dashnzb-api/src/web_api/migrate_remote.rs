@@ -1,40 +1,24 @@
 //! Reads settings and history from a running SABnzbd or NZBGet.
 
 use super::helpers::parse_bool_param;
+use super::own_app::{failure, Answer, Failure, OwnApp};
 use axum::http::StatusCode;
 use dashnzb_core::config::ProxyConfig;
 use dashnzb_core::migrate::{nzbget_history_record, sabnzbd_history_record};
 use dashnzb_core::state::HistoryRecord;
 use dashnzb_engine::engine::NzbEngine;
-use dashnzb_engine::http_client::{build_http_client_for_own_app, read_bounded_response_bytes};
-use dashnzb_engine::http_redirect::{is_local_or_lan_host, validate_credentialed_http_scheme};
+use reqwest::Method;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
 use url::Url;
 
-const REQUEST_TIMEOUT_SECS: u64 = 30;
 const MAX_SMALL_BYTES: usize = 1024 * 1024;
 const MAX_CONFIG_BYTES: usize = 8 * 1024 * 1024;
 const MAX_HISTORY_BYTES: usize = 64 * 1024 * 1024;
 const HISTORY_PAGE: usize = 200;
 /// For the history and the archive each. It ends the paging when the other side never does.
 const MAX_HISTORY_ITEMS: usize = 100_000;
-
-pub(super) type Failure = (StatusCode, Value);
-
-/// Always HTTP 400: a 401 would sign the user out of DashNZB, and reverse proxies replace
-/// the body of a 502.
-fn failure(message: impl Into<String>) -> Failure {
-    (
-        StatusCode::BAD_REQUEST,
-        json!({ "status": false, "error": message.into() }),
-    )
-}
-
-pub(super) fn failure_message(failure: &Failure) -> &str {
-    failure.1["error"].as_str().unwrap_or_default()
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum App {
@@ -63,6 +47,10 @@ impl App {
             Self::Nzbget => "jsonrpc",
         }
     }
+
+    fn usual_base(self) -> Option<&'static str> {
+        (self == Self::Sabnzbd).then_some("/sabnzbd")
+    }
 }
 
 pub(super) enum RemoteSettings {
@@ -80,18 +68,12 @@ pub(super) struct RemoteJobs {
 
 pub(super) struct RemoteApp {
     app: App,
-    client: reqwest::Client,
+    http: OwnApp,
     endpoint: Url,
     username: String,
     /// The API key of SABnzbd or the password of NZBGet.
     secret: String,
     found: bool,
-}
-
-struct Answer {
-    status: StatusCode,
-    location: Option<String>,
-    body: Vec<u8>,
 }
 
 impl RemoteApp {
@@ -107,10 +89,13 @@ impl RemoteApp {
             "nzbget" => App::Nzbget,
             _ => return Err(failure("Choose SABnzbd or NZBGet")),
         };
-        let name = app.name();
-        if param("source_url").is_empty() {
-            return Err(failure(format!("Enter the address of {name}")));
-        }
+        let http = OwnApp::new(
+            proxy,
+            app.name(),
+            app.default_port(),
+            param("source_url"),
+            parse_bool_param(params.get("source_trust_certificate"), false),
+        )?;
         let secret = match app {
             App::Sabnzbd => param("source_key"),
             // Spaces around the username and password of NZBGet count.
@@ -119,36 +104,17 @@ impl RemoteApp {
         if app == App::Sabnzbd && secret.is_empty() {
             return Err(failure("Enter the API key of SABnzbd"));
         }
-        let address = parse_address(param("source_url"), app).ok_or_else(|| {
-            failure(format!(
-                "Invalid address. Example: http://192.168.1.10:{}",
-                app.default_port()
-            ))
-        })?;
-        validate_credentialed_http_scheme(&address, true).map_err(|_| {
-            failure(format!(
-                "Refusing to send API credentials over insecure HTTP to remote host '{}'; use HTTPS",
-                address.host_str().unwrap_or_default()
-            ))
-        })?;
-        let client = build_http_client_for_own_app(
-            proxy,
-            &address,
-            REQUEST_TIMEOUT_SECS,
-            parse_bool_param(params.get("source_trust_certificate"), false),
-        )
-        .map_err(|e| failure(e.to_string()))?;
-
+        let candidates = http.endpoints(app.endpoint(), app.usual_base());
         let mut remote = Self {
             app,
-            client,
-            endpoint: address.clone(),
+            http,
+            endpoint: candidates[0].clone(),
             username: entered("source_username").to_owned(),
             secret: secret.to_owned(),
             found: false,
         };
         let mut redirect = None;
-        for endpoint in endpoint_candidates(&address, app) {
+        for endpoint in candidates {
             remote.endpoint = endpoint;
             let answer = match app {
                 App::Sabnzbd => {
@@ -175,15 +141,9 @@ impl RemoteApp {
                 remote.check_key().await?;
                 return Ok(remote);
             }
-            redirect = redirect.or_else(|| other_origin(&remote.endpoint, answer.location?));
+            redirect = redirect.or(answer.redirect);
         }
-        let origin = address.origin().ascii_serialization();
-        Err(match redirect {
-            Some(target) => failure(format!(
-                "{origin} redirects to {target}. Enter that address instead"
-            )),
-            None => failure(format!("{name} was not found at {origin}")),
-        })
+        Err(remote.http.not_found(redirect))
     }
 
     /// SABnzbd has a second key that only adds jobs and is easy to confuse with this one.
@@ -378,7 +338,7 @@ impl RemoteApp {
     }
 
     fn post(&self) -> reqwest::RequestBuilder {
-        self.client.post(self.endpoint.clone())
+        self.http.request(Method::POST, &self.endpoint)
     }
 
     fn rpc(&self, method: &str, params: Value) -> reqwest::RequestBuilder {
@@ -392,50 +352,14 @@ impl RemoteApp {
         request: reqwest::RequestBuilder,
         max_bytes: usize,
     ) -> Result<Answer, Failure> {
-        let origin = self.endpoint.origin().ascii_serialization();
-        let mut response = request.send().await.map_err(|e| {
-            let e = e.without_url();
-            tracing::warn!(component = "migrate", %origin, error = ?e, "request failed");
-            if is_certificate_error(&e) {
-                let mut refusal = failure(format!("The certificate of {origin} is not trusted"));
-                // The wizard offers to trust it. Elsewhere that has no effect.
-                refusal.1["can_trust_certificate"] = is_local_or_lan_host(&self.endpoint).into();
-                refusal
-            } else {
-                failure(format!(
-                    "No answer from {origin}. Check the address and that {} is running",
-                    self.app.name()
-                ))
-            }
-        })?;
-        let location = response
-            .headers()
-            .get(reqwest::header::LOCATION)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned);
-        let status = response.status();
-        let body = read_bounded_response_bytes(&mut response, max_bytes, &origin, &origin)
-            .await
-            .map_err(|_| self.unreadable())?;
-        Ok(Answer {
-            status,
-            location,
-            body,
-        })
+        self.http.send(request, max_bytes).await
     }
 
     fn json(&self, answer: &Answer) -> Result<Value, Failure> {
-        if let Some(refusal) = self.refusal(answer) {
-            return Err(refusal);
+        match self.refusal(answer) {
+            Some(refusal) => Err(refusal),
+            None => self.http.json(answer),
         }
-        if !answer.status.is_success() {
-            return Err(failure(format!(
-                "{} answered with HTTP status {}",
-                self.app.name(),
-                answer.status.as_u16()
-            )));
-        }
-        serde_json::from_slice(&answer.body).map_err(|_| self.unreadable())
     }
 
     /// The reason when the program itself turned the request down.
@@ -478,7 +402,7 @@ impl RemoteApp {
     }
 
     fn unreadable(&self) -> Failure {
-        failure(format!("Cannot read the answer of {}", self.app.name()))
+        self.http.unreadable()
     }
 }
 
@@ -516,145 +440,4 @@ fn count(value: &Value) -> usize {
 
 fn truthy(value: &Value) -> bool {
     value.as_bool().unwrap_or(false) || value.as_i64().is_some_and(|n| n != 0)
-}
-
-fn is_certificate_error(error: &reqwest::Error) -> bool {
-    let mut source = std::error::Error::source(error);
-    while let Some(e) = source {
-        if e.to_string().contains("invalid peer certificate") {
-            return true;
-        }
-        source = e.source();
-    }
-    false
-}
-
-/// The address with what people leave out filled in, and without what they copy too much.
-fn parse_address(raw: &str, app: App) -> Option<Url> {
-    let mut url = if raw.contains("://") {
-        Url::parse(raw).ok()?
-    } else {
-        let mut url = Url::parse(&format!("http://{raw}")).ok()?;
-        if is_local_or_lan_host(&url) {
-            let authority = raw.split(['/', '?', '#']).next().unwrap_or(raw);
-            let has_port = authority
-                .rsplit_once(':')
-                .is_some_and(|(_, port)| port.parse::<u16>().is_ok());
-            if !has_port {
-                url.set_port(Some(app.default_port())).ok()?;
-            }
-            url
-        } else {
-            Url::parse(&format!("https://{raw}")).ok()?
-        }
-    };
-    if !matches!(url.scheme(), "http" | "https") || !url.has_host() {
-        return None;
-    }
-    url.set_username("").ok()?;
-    url.set_password(None).ok()?;
-    url.set_query(None);
-    url.set_fragment(None);
-    Some(url)
-}
-
-/// Where the API may be: below the entered path, below a parent of it when the address was
-/// copied from a page, and below the path SABnzbd uses by default.
-fn endpoint_candidates(address: &Url, app: App) -> Vec<Url> {
-    let mut segments: Vec<&str> = address
-        .path()
-        .split('/')
-        .filter(|s| !s.is_empty())
-        .collect();
-    if segments.last() == Some(&app.endpoint()) {
-        segments.pop();
-    }
-    segments.truncate(5);
-    let mut bases: Vec<String> = (0..=segments.len())
-        .rev()
-        .map(|n| segments[..n].iter().map(|s| format!("/{s}")).collect())
-        .collect();
-    if app == App::Sabnzbd && !bases.iter().any(|base| base == "/sabnzbd") {
-        bases.push("/sabnzbd".into());
-    }
-    bases
-        .into_iter()
-        .map(|base| {
-            let mut url = address.clone();
-            url.set_path(&format!("{base}/{}", app.endpoint()));
-            url
-        })
-        .collect()
-}
-
-/// The origin a redirect leads to when it is another one.
-fn other_origin(from: &Url, location: String) -> Option<String> {
-    let target = from.join(&location).ok()?;
-    (matches!(target.scheme(), "http" | "https") && target.origin() != from.origin())
-        .then(|| target.origin().ascii_serialization())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn address(raw: &str, app: App) -> Option<String> {
-        parse_address(raw, app).map(|url| url.to_string())
-    }
-
-    #[test]
-    fn addresses_get_the_usual_port_and_scheme() {
-        let sab = |raw| address(raw, App::Sabnzbd);
-        assert_eq!(
-            sab("192.168.1.10").as_deref(),
-            Some("http://192.168.1.10:8080/")
-        );
-        assert_eq!(
-            address("nas", App::Nzbget).as_deref(),
-            Some("http://nas:6789/")
-        );
-        assert_eq!(sab("nas:80").as_deref(), Some("http://nas/"));
-        assert_eq!(sab("http://nas").as_deref(), Some("http://nas/"));
-        assert_eq!(sab("[fd00::1]").as_deref(), Some("http://[fd00::1]:8080/"));
-        assert_eq!(sab("[fd00::1]:81").as_deref(), Some("http://[fd00::1]:81/"));
-        assert_eq!(
-            sab("sab.example.com").as_deref(),
-            Some("https://sab.example.com/")
-        );
-        assert_eq!(
-            sab("host.docker.internal:8085").as_deref(),
-            Some("http://host.docker.internal:8085/")
-        );
-        assert_eq!(
-            sab("https://me:pw@nas:9090/sabnzbd/?a=1#x").as_deref(),
-            Some("https://nas:9090/sabnzbd/")
-        );
-        for bad in ["ftp://nas", "http://", "a b", "file:///etc/passwd"] {
-            assert_eq!(sab(bad), None, "{bad}");
-        }
-    }
-
-    #[test]
-    fn the_api_is_looked_for_from_the_entered_path_up() {
-        let paths = |raw: &str, app| {
-            endpoint_candidates(&Url::parse(raw).unwrap(), app)
-                .iter()
-                .map(|url| url.path().to_owned())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(paths("http://nas", App::Sabnzbd), ["/api", "/sabnzbd/api"]);
-        assert_eq!(
-            paths("http://nas/sabnzbd/config/general/", App::Sabnzbd),
-            [
-                "/sabnzbd/config/general/api",
-                "/sabnzbd/config/api",
-                "/sabnzbd/api",
-                "/api"
-            ]
-        );
-        assert_eq!(
-            paths("http://nas/get/jsonrpc", App::Nzbget),
-            ["/get/jsonrpc", "/jsonrpc"]
-        );
-    }
 }

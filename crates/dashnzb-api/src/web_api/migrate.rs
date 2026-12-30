@@ -1,5 +1,6 @@
 use super::helpers::{parse_bool_param, server_target_changed};
-use super::migrate_remote::{failure_message, Failure, RemoteApp, RemoteSettings};
+use super::migrate_remote::{RemoteApp, RemoteSettings};
+use super::own_app::{failure_message, Failure};
 use crate::MAX_MIGRATE_INI_BYTES;
 use axum::http::StatusCode;
 use dashnzb_core::config::{

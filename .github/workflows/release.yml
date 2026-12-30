@@ -193,11 +193,13 @@ jobs:
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
 
+  # This job already pushes the image layers, so it waits for the SIMD tests.
   ghcr-build:
-    needs: [version-check, verify, linux-musl-binaries]
+    needs: [version-check, verify, simd, linux-musl-binaries]
     if: >-
       !cancelled() && needs.version-check.result == 'success' &&
       needs.linux-musl-binaries.result == 'success' &&
+      needs.simd.result == 'success' &&
       (needs.verify.result == 'success' ||
        (needs.verify.result == 'skipped' && needs.version-check.outputs.reuse == 'true'))
     name: Build GHCR image (${{ matrix.platform }})
@@ -286,8 +288,8 @@ jobs:
 
   ghcr-merge:
     name: Merge multi-arch GHCR manifest
-    needs: [ghcr-build, simd]
-    if: ${{ !cancelled() && needs.ghcr-build.result == 'success' && needs.simd.result == 'success' }}
+    needs: ghcr-build
+    if: ${{ !cancelled() && needs.ghcr-build.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

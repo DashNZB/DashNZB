@@ -48,7 +48,11 @@ class WorkflowRules(unittest.TestCase):
     def test_release_waits_for_the_simd_tests_and_a_working_image(self):
         jobs = job_blocks(ROOT / ".github/workflows/release.yml")
         self.assertIn("uses: ./.github/workflows/simd.yml", jobs["simd"])
-        for name, dependency in (("ghcr-merge", "simd"), ("github-release", "ghcr-merge")):
+        for name, dependency in (
+            ("ghcr-build", "simd"),
+            ("ghcr-merge", "ghcr-build"),
+            ("github-release", "ghcr-merge"),
+        ):
             with self.subTest(job=name):
                 self.assertRegex(jobs[name], rf"(?m)^    needs: .*\b{dependency}\b")
                 self.assertIn(f"needs.{dependency}.result == 'success'", jobs[name])

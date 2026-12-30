@@ -273,6 +273,7 @@ fn build_switch_plan(
             );
         };
     }
+    include_switch!(bandwidth_max_bps);
     include_switch!(bandwidth_limit_bps);
     include_switch!(article_cache_limit_bytes);
     include_switch!(par2_time_limit_secs);
@@ -455,6 +456,7 @@ fn apply_switch_plan(
     let mut applied = 0usize;
     for item in plan {
         match item.name {
+            "bandwidth_max_bps" => candidate.bandwidth_max_bps = parsed_cfg.bandwidth_max_bps,
             "bandwidth_limit_bps" => {
                 candidate.bandwidth_limit_bps = parsed_cfg.bandwidth_limit_bps;
                 candidate.speedlimit_percent = None;
@@ -597,7 +599,7 @@ fn apply_switch_plan(
             "quota_size" => candidate.quota_size_bytes = parsed_cfg.quota_size_bytes,
             _ => continue,
         }
-        applied += 1;
+        applied += usize::from(item.action == "update");
     }
     applied
 }

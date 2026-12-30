@@ -630,6 +630,27 @@ async fn test_migrate_minimal_ini_switch_plan_alignment_and_preservation() {
 }
 
 #[tokio::test]
+async fn migrated_bandwidth_limit_takes_effect_and_counts_once() {
+    let api = harness_with_config(|_| {}).await;
+    let ini = "[misc]\nbandwidth_max = 10M\nbandwidth_perc = 100\n";
+    let form = [("ini_text", ini), ("import_switches", "1")];
+
+    let preview = api.post_form_json("mode=migrate_preview", &form).await;
+    assert_eq!(
+        preview["switches"],
+        serde_json::json!([{ "name": "bandwidth_max_bps", "current": 0, "incoming": 10 << 20, "action": "update" }])
+    );
+    let applied = api.post_form_json("mode=migrate_apply", &form).await;
+    assert_eq!(applied["imported"]["switches"], 1);
+    let after = api.engine.config_snapshot();
+    assert_eq!(after.bandwidth_max_bps, 10 << 20);
+    assert_eq!(after.bandwidth_limit_bps, 10 << 20);
+
+    let again = api.post_form_json("mode=migrate_apply", &form).await;
+    assert_eq!(again["imported"]["switches"], 0);
+}
+
+#[tokio::test]
 async fn test_migrate_invalid_quota_preserves_existing_and_valid_units_apply() {
     const GIB: u64 = 1024 * 1024 * 1024;
     const TIB: u64 = 1024 * 1024 * 1024 * 1024;

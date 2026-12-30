@@ -37,6 +37,14 @@ async fn spawn_stalling_nntp_server(release: Arc<Notify>) -> (u16, tokio::task::
     (port, handle)
 }
 
+/// A backup upload for requests that are refused before the file is read. The server closes the
+/// connection right after such an answer. A larger file could still be on its way by then, and the
+/// client would report a broken connection for this request or the next one.
+fn refused_upload() -> multipart::Form {
+    let part = multipart::Part::bytes(b"SQLite format 3\0".to_vec()).file_name("snap.db");
+    multipart::Form::new().part("backup_file", part)
+}
+
 #[tokio::test]
 async fn fullstatus_and_status_expose_sqlite_storage_metrics() {
     let api = TestApiHarness::with_custom_state(|_| {}).await;
@@ -325,7 +333,7 @@ async fn restore_uploaded_backup_security_validation_conflict_and_full_restore()
     // 1. Auth & method enforcement: anonymous -> 401, nzb_key -> 403, GET -> 405.
     assert_eq!(
         api.raw_post("mode=restore_uploaded_backup")
-            .multipart(build_upload("snap.db", &valid_bytes))
+            .multipart(refused_upload())
             .send()
             .await
             .unwrap()
@@ -334,7 +342,7 @@ async fn restore_uploaded_backup_security_validation_conflict_and_full_restore()
     );
     assert_eq!(
         api.raw_post("mode=restore_uploaded_backup&apikey=test-nzb-key")
-            .multipart(build_upload("snap.db", &valid_bytes))
+            .multipart(refused_upload())
             .send()
             .await
             .unwrap()
@@ -355,7 +363,7 @@ async fn restore_uploaded_backup_security_validation_conflict_and_full_restore()
     assert_eq!(
         api.raw_post("mode=restore_uploaded_backup")
             .header(axum::http::header::COOKIE, &cookie)
-            .multipart(build_upload("snap.db", &valid_bytes))
+            .multipart(refused_upload())
             .send()
             .await
             .unwrap()
@@ -366,10 +374,7 @@ async fn restore_uploaded_backup_security_validation_conflict_and_full_restore()
     // 3. config_lock -> 403 config_locked BEFORE streaming body (verified with slow unterminated stream).
     api.engine.update_config(|c| c.config_lock = true);
     let locked_resp = api
-        .post_multipart_resp(
-            "mode=restore_uploaded_backup",
-            build_upload("snap.db", &valid_bytes),
-        )
+        .post_multipart_resp("mode=restore_uploaded_backup", refused_upload())
         .await;
     assert_eq!(locked_resp.status(), StatusCode::FORBIDDEN);
     let locked_body: serde_json::Value = locked_resp.json().await.unwrap();
@@ -402,7 +407,7 @@ async fn restore_uploaded_backup_security_validation_conflict_and_full_restore()
         let ext = api
             .raw_post("mode=restore_uploaded_backup&apikey=test-api-key")
             .header("x-forwarded-for", "203.0.113.77")
-            .multipart(build_upload("snap.db", &valid_bytes))
+            .multipart(refused_upload())
             .send()
             .await
             .unwrap();
@@ -995,7 +1000,7 @@ async fn preview_backup_restore_covers_retained_and_uploaded_auth_exposure_lock_
         let ext_up = api
             .raw_post("mode=preview_backup_restore&apikey=test-api-key")
             .header("X-Forwarded-For", "198.51.100.42")
-            .multipart(build_upload("snap.db", &snap_bytes))
+            .multipart(refused_upload())
             .send()
             .await
             .unwrap();

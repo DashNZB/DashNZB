@@ -9,6 +9,7 @@ use axum::Router;
 use dashnzb_core::config::CategoryConfig;
 use parking_lot::Mutex;
 use serde_json::json;
+use std::path::{Path, PathBuf};
 
 const KEY: &str = "SENTINEL_ARR_KEY_0011223344";
 const OLD_KEY: &str = "SENTINEL_OLD_CLIENT_KEY";
@@ -24,6 +25,11 @@ struct Arr {
     clients: Vec<Value>,
     queue: Vec<Value>,
     indexers: Vec<Value>,
+    mappings: Vec<Value>,
+    /// Where it has which of our folders. Without any it has the same ones.
+    mounts: Vec<(&'static str, PathBuf)>,
+    /// Folders that DashNZB creates cannot be opened.
+    closed: bool,
     /// Changes that were made.
     changes: Vec<String>,
 }
@@ -36,6 +42,9 @@ impl Fake {
             clients,
             queue: Vec::new(),
             indexers: Vec::new(),
+            mappings: Vec::new(),
+            mounts: Vec::new(),
+            closed: false,
             changes: Vec::new(),
         })));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -73,6 +82,35 @@ impl Fake {
             }
         }
         client
+    }
+
+    /// The names of the folders in this one.
+    fn folders(&self, path: &str) -> Vec<String> {
+        let arr = self.0.lock();
+        if arr.closed && path.contains("dashnzb-check-") {
+            return Vec::new();
+        }
+        let mut names = Vec::new();
+        let mut real = arr.mounts.is_empty().then(|| PathBuf::from(path));
+        for (mount, dir) in &arr.mounts {
+            let mount = format!("{mount}/");
+            if let Some(rest) = path.strip_prefix(&mount) {
+                real = Some(dir.join(rest));
+            } else if let Some(rest) = mount.strip_prefix(path) {
+                names.extend(rest.split('/').next().map(str::to_owned));
+            }
+        }
+        for entry in real
+            .and_then(|dir| dir.read_dir().ok())
+            .into_iter()
+            .flatten()
+        {
+            let entry = entry.unwrap();
+            if entry.path().is_dir() {
+                names.push(entry.file_name().into_string().unwrap());
+            }
+        }
+        names
     }
 
     async fn test(&self, client: &Value) -> Option<Response> {
@@ -137,6 +175,17 @@ async fn serve(
     if headers.get("x-api-key").is_none_or(|key| key != KEY) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    if path == "filesystem" {
+        let query = uri.query().unwrap_or_default().as_bytes();
+        let (name, path) = url::form_urlencoded::parse(query).next().unwrap();
+        assert_eq!(name, "path");
+        let path = if path.is_empty() { "/" } else { &path };
+        assert!(path.starts_with('/') && path.ends_with('/'), "{path}");
+        let folder = |name: String| json!({"type": "folder", "path": format!("{path}{name}/"), "name": name});
+        let folders: Vec<Value> = fake.folders(path).into_iter().map(folder).collect();
+        return axum::Json(json!({"parent": "/", "directories": folders, "files": []}))
+            .into_response();
+    }
     let change = format!("{method} {path}");
     if method == Method::GET {
         let arr = fake.0.lock();
@@ -149,12 +198,25 @@ async fn serve(
             ]),
             "queue/details" => arr.queue.clone().into(),
             "indexer" => arr.indexers.clone().into(),
+            "remotepathmapping" => arr.mappings.clone().into(),
+            "rootfolder" => json!([{"id": 1, "path": "/library/tv", "accessible": true}]),
             _ => return StatusCode::NOT_FOUND.into_response(),
         })
         .into_response();
     }
 
-    let mut sent = fake.unmasked(serde_json::from_slice(&body).unwrap());
+    let mut sent: Value = serde_json::from_slice(&body).unwrap();
+    if path == "remotepathmapping" {
+        let local = sent["localPath"].as_str().unwrap();
+        if fake.folders(local).is_empty() {
+            return refuse("LocalPath", "Path does not exist");
+        }
+        let mut arr = fake.0.lock();
+        arr.changes.push(format!("{change} {sent}"));
+        arr.mappings.push(sent);
+        return StatusCode::CREATED.into_response();
+    }
+    sent = fake.unmasked(sent);
     assert!(sent["presets"].is_null());
     if path == "downloadclient/test" {
         return match fake.test(&sent).await {
@@ -316,6 +378,7 @@ async fn sonarr_takes_over_the_settings_of_the_old_client() {
         ];
     }
     let own = api.host_port();
+    let downloads = api.engine.config_snapshot().complete_dir;
     let form = [
         ("app", "sonarr"),
         ("url", address.as_str()),
@@ -334,6 +397,7 @@ async fn sonarr_takes_over_the_settings_of_the_old_client() {
             "client_exists": false,
             "category": "tv-sonarr",
             "category_exists": false,
+            "folder": {"path": downloads.join("tv-sonarr"), "state": "readable"},
             "others": [
                 {"id": 7, "name": "SABnzbd", "waiting": 2, "indexers": []},
                 {"id": 10, "name": "NZBGet", "waiting": 0, "indexers": ["Pinned"]},
@@ -342,6 +406,7 @@ async fn sonarr_takes_over_the_settings_of_the_old_client() {
     );
     assert_eq!(fake.changes(), [""; 0]);
     assert_eq!(categories(&api), [("*".to_owned(), String::new())]);
+    assert_eq!(names(&downloads), [""; 0]);
 
     // Clients that are not listed stay as they are.
     let mut connect = form.to_vec();
@@ -358,6 +423,7 @@ async fn sonarr_takes_over_the_settings_of_the_old_client() {
         categories(&api)[1],
         ("tv-sonarr".to_owned(), "tv-sonarr".to_owned())
     );
+    assert_eq!(names(&downloads), ["tv-sonarr"]);
 
     let added = fake.client("DashNZB");
     assert_eq!(added["enable"], true);
@@ -432,6 +498,118 @@ async fn an_existing_entry_is_updated() {
     assert_eq!(resp.status(), 200);
     assert_eq!(fake.changes(), ["PUT downloadclient/3"]);
     assert_eq!(value(&fake.client("dashnzb"), "apiKey"), "other-api-key");
+}
+
+/// What is in a folder.
+fn names(dir: &Path) -> Vec<String> {
+    let entries = dir.read_dir().unwrap();
+    entries
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_folder_at_another_path_gets_a_path_mapping() {
+    let api = TestApiHarness::new(false).await;
+    let (fake, address) = Fake::start("Sonarr", Vec::new()).await;
+    let downloads = api.engine.config_snapshot().complete_dir;
+    let data = downloads.parent().unwrap().to_owned();
+    let last = downloads.file_name().unwrap().to_str().unwrap();
+    // As with two containers that have the same folder at different paths.
+    fake.0.lock().mounts = vec![("/library/tv", data.join("none")), ("/usenet", data)];
+    let own = api.host_port();
+    let form = [
+        ("app", "sonarr"),
+        ("url", address.as_str()),
+        ("key", KEY),
+        ("dashnzb_url", own.as_str()),
+    ];
+    let remote = format!("{}/", downloads.display());
+    let local = format!("/usenet/{last}/");
+    let expected = json!({
+        "path": downloads.join("tv"),
+        "state": "elsewhere",
+        "remote": remote,
+        "local": local,
+    });
+    assert_eq!(done(&api, "arr_check", &form).await["folder"], expected);
+
+    // The mapping is only added when the user agreed to it, also when the rest is done already.
+    let result = done(&api, "arr_connect", &form).await;
+    assert_eq!(result["connected"], true);
+    assert_eq!(result["folder"], expected);
+    assert_eq!(fake.changes(), ["POST downloadclient"]);
+    let mut connect = form.to_vec();
+    connect.push(("add_mapping", "1"));
+    let result = done(&api, "arr_connect", &connect).await;
+    let path = downloads.join("tv");
+    assert_eq!(result["folder"], json!({"path": path, "state": "readable"}));
+    let mapping = json!({"host": "127.0.0.1", "remotePath": remote, "localPath": local});
+    assert_eq!(
+        fake.changes(),
+        [format!("POST remotepathmapping {mapping}")]
+    );
+    done(&api, "arr_connect", &connect).await;
+    assert_eq!(fake.changes(), [""; 0]);
+    assert_eq!(names(&downloads), ["tv"]);
+
+    // A mapping that leads nowhere is not changed, because other clients may need it.
+    fake.0.lock().mappings[0]["localPath"] = "/old/".into();
+    assert_eq!(
+        done(&api, "arr_connect", &connect).await["folder"],
+        json!({"path": path, "state": "wrong_mapping", "local": "/old/tv/"})
+    );
+    assert_eq!(fake.changes(), [""; 0]);
+}
+
+#[tokio::test]
+async fn the_user_can_tell_where_the_folder_is() {
+    let api = TestApiHarness::new(false).await;
+    let (fake, address) = Fake::start("Radarr", Vec::new()).await;
+    let downloads = api.engine.config_snapshot().complete_dir;
+    fake.0.lock().mounts = vec![("/srv/nas/finished", downloads.clone())];
+    let own = api.host_port();
+    let folder = async |local: &str| {
+        let form = [
+            ("app", "radarr"),
+            ("url", address.as_str()),
+            ("key", KEY),
+            ("dashnzb_url", own.as_str()),
+            ("local_path", local),
+        ];
+        done(&api, "arr_check", &form).await["folder"].take()
+    };
+    let path = downloads.join("movies");
+    // The folder of the category, which does not exist yet, or the one that it will be in.
+    let (nowhere, relative, other, parent, category) = tokio::join!(
+        folder(""),
+        folder("finished"),
+        folder("/srv/other"),
+        folder("/srv/nas/finished"),
+        folder("/srv/nas/finished/movies/"),
+    );
+    for missing in [nowhere, relative, other] {
+        assert_eq!(missing, json!({"path": path, "state": "missing"}));
+    }
+    for found in [parent, category] {
+        assert_eq!(found["state"], "elsewhere");
+        assert_eq!(found["local"], "/srv/nas/finished/");
+    }
+
+    // The program has it at the same path, but may not open what DashNZB creates.
+    {
+        let mut arr = fake.0.lock();
+        arr.mounts.clear();
+        arr.closed = true;
+    }
+    assert_eq!(folder("").await, json!({"path": path, "state": "closed"}));
+    assert_eq!(names(&downloads), [""; 0]);
+
+    std::fs::remove_dir(&downloads).unwrap();
+    assert_eq!(
+        folder("").await,
+        json!({"path": path, "state": "unwritable"})
+    );
 }
 
 #[tokio::test]

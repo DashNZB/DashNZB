@@ -1,13 +1,17 @@
 //! Adds DashNZB to a running Sonarr or Radarr as its download client.
 
+mod folder;
 mod remote;
 
+use super::helpers::parse_bool_param;
 use super::own_app::{failure, parse_address, Failure};
 use axum::http::StatusCode;
 use dashnzb_core::config::{scrub_secrets_in_text, CategoryConfig, Config};
 use dashnzb_core::error::NzbError;
 use dashnzb_core::nzb::sanitize_dir_name;
+use dashnzb_core::policy::category::resolve_category_dir;
 use dashnzb_engine::engine::NzbEngine;
+use folder::Folder;
 use remote::{Arr, Refusal};
 use reqwest::Method;
 use serde_json::{json, Value};
@@ -170,7 +174,33 @@ impl Plan {
             .collect()
     }
 
-    fn report(&self) -> Value {
+    /// Whether the program can read the downloads of the category.
+    async fn folder(&self, cfg: &Config, local: &str) -> Result<Folder, Failure> {
+        let saved = cfg.categories.iter().find(|c| c.name == self.category);
+        let dir = saved.map_or_else(|| sanitize_dir_name(&self.category), |c| c.dir.clone());
+        let (path, _) = resolve_category_dir(&cfg.complete_dir, &dir);
+        let host = field_value(&self.client, "host");
+        let mut hints: Vec<String> = self
+            .queue
+            .iter()
+            .filter_map(|item| item["outputPath"].as_str())
+            .map(str::to_owned)
+            .collect();
+        for library in self.arr.list("rootfolder").await? {
+            hints.extend(library["path"].as_str().map(str::to_owned));
+        }
+        Folder::check(
+            &self.arr,
+            cfg,
+            (path, &cfg.complete_dir),
+            host,
+            local,
+            hints,
+        )
+        .await
+    }
+
+    fn report(&self, folder: &Folder) -> Value {
         let others: Vec<Value> = self
             .others
             .iter()
@@ -191,6 +221,7 @@ impl Plan {
             "client_exists": self.client["id"].as_i64().is_some_and(|id| id > 0),
             "category": self.category,
             "category_exists": self.category_exists,
+            "folder": folder.report(),
             "others": others,
         })
     }
@@ -199,10 +230,21 @@ impl Plan {
         &self,
         engine: &NzbEngine,
         cfg: &Config,
+        folder: &Folder,
         params: &HashMap<String, String>,
     ) -> Result<(), Failure> {
         if !self.category_exists {
             create_category(engine, &self.category)?;
+        }
+        folder.create().await;
+        if parse_bool_param(params.get("add_mapping"), false) {
+            folder.add_mapping(&self.arr).await.map_err(|refusal| {
+                failure(format!(
+                    "{} did not accept the path mapping: {}",
+                    self.arr.name(),
+                    self.scrub(cfg, &refusal.reason)
+                ))
+            })?;
         }
         if !self.connected {
             let saved = match self.client["id"].as_i64().filter(|id| *id > 0) {
@@ -249,8 +291,8 @@ pub(super) async fn handle_arr_check(
     engine: &NzbEngine,
     params: &HashMap<String, String>,
 ) -> (StatusCode, Value) {
-    match Plan::make(&engine.config_snapshot(), params).await {
-        Ok(plan) => (StatusCode::OK, plan.report()),
+    match check(&engine.config_snapshot(), params).await {
+        Ok((plan, folder)) => (StatusCode::OK, plan.report(&folder)),
         Err(failure) => failure,
     }
 }
@@ -261,14 +303,20 @@ pub(super) async fn handle_arr_connect(
     params: &HashMap<String, String>,
 ) -> (StatusCode, Value) {
     let cfg = engine.config_snapshot();
-    let applied = match Plan::make(&cfg, params).await {
-        Ok(plan) => plan.apply(engine, &cfg, params).await,
+    let applied = match check(&cfg, params).await {
+        Ok((plan, folder)) => plan.apply(engine, &cfg, &folder, params).await,
         Err(failure) => Err(failure),
     };
     match applied {
         Ok(()) => handle_arr_check(engine, params).await,
         Err(failure) => failure,
     }
+}
+
+async fn check(cfg: &Config, params: &HashMap<String, String>) -> Result<(Plan, Folder), Failure> {
+    let plan = Plan::make(cfg, params).await?;
+    let folder = plan.folder(cfg, param(params, "local_path")).await?;
+    Ok((plan, folder))
 }
 
 fn param<'a>(params: &'a HashMap<String, String>, name: &str) -> &'a str {

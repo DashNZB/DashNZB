@@ -184,6 +184,26 @@ impl Arr {
         }
     }
 
+    /// Name and path of what is in a folder of its system, or at the top of it for an empty path.
+    /// Nothing for a folder that does not exist or that it cannot read.
+    pub(super) async fn folders(&self, path: &str) -> Vec<(String, String)> {
+        let request = self
+            .request(Method::GET, "filesystem")
+            .query(&[("path", path)]);
+        let answer = self.http.send(request, MAX_LIST_BYTES).await;
+        let listing = answer.and_then(|answer| self.http.json(&answer));
+        let listing = listing.unwrap_or_default();
+        let folders = listing["directories"].as_array();
+        folders
+            .into_iter()
+            .flatten()
+            .filter_map(|folder| {
+                let text = |name: &str| folder[name].as_str().map(str::to_owned);
+                Some((text("name")?, text("path")?))
+            })
+            .collect()
+    }
+
     pub(super) async fn change(
         &self,
         method: Method,

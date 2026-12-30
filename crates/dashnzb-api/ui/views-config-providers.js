@@ -972,6 +972,12 @@
     };
   }
 
+  function proxyFailure(result) {
+    const { http_status, latency_ms } = result.data || {};
+    return [result.error || I18N.t("Probe failed"), http_status && "HTTP " + http_status,
+      latency_ms != null && latency_ms + " ms"].filter(Boolean).map(esc).join(" · ");
+  }
+
   function bindProxyTest(id, collect, key) {
     const button = document.getElementById(id + "-test");
     const input = document.getElementById(id);
@@ -1007,7 +1013,7 @@
         if (current !== revision || r.stale) return;
         output.innerHTML = r.ok
           ? `<div class="banner ok">HTTP ${esc(r.data.http_status)} · ${esc(r.data.latency_ms)} ms · example.com</div>`
-          : `<div class="banner danger">${esc(I18N.t("Probe failed"))} · ${esc(r.error)}</div>`;
+          : `<div class="banner danger"><span>${proxyFailure(r)}</span></div>`;
       } finally {
         busy = false;
         button.disabled = !input.value.trim();
@@ -1179,7 +1185,7 @@
           const route = `<strong>${esc(mode)}</strong>${rt?.proxy_url ? ` (${esc(rt.proxy_url)})` : ""}`;
           out.innerHTML = r.ok
             ? `<div class="banner ok"><span>HTTP ${esc(r.data.http_status)} · ${esc(r.data.latency_ms)} ms · ${route}</span></div>`
-            : `<div class="banner danger"><span>${esc(I18N.t("Probe failed"))} (${esc(r.error)}) · ${route}</span></div>`;
+            : `<div class="banner danger"><span>${proxyFailure(r)} · ${route}</span></div>`;
         },
       },
     ]);

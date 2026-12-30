@@ -3,6 +3,7 @@ mod helpers;
 mod integrations;
 mod migrate;
 pub(crate) mod network_test;
+mod proxy_test;
 
 use helpers::resolve_path_within_roots;
 pub(crate) use helpers::{
@@ -1027,42 +1028,35 @@ async fn handle_proxy_test(
     } else {
         build_http_client
     };
-    match build(&proxy, target_url, 10) {
-        Ok(client) => match client.get(target_url).send().await {
-            Ok(resp) if probe && !resp.status().is_success() && !resp.status().is_redirection() => {
-                (
-                    StatusCode::OK,
-                    json!({"status":false, "error":format!("HTTP {}", resp.status().as_u16()), "route":route}),
-                )
-            }
-            Ok(resp) => (
+    let client = match build(&proxy, target_url, 10) {
+        Ok(client) => client,
+        Err(e) => {
+            return (
                 StatusCode::OK,
                 json!({
-                    "status": true,
-                    "http_status": resp.status().as_u16(),
-                    "latency_ms": started.elapsed().as_millis() as u64,
-                    "route": route,
+                    "status": false, "error": redact_urls_in_text(&e.to_string()), "route": route,
                 }),
-            ),
-            Err(e) => (
-                StatusCode::OK,
-                json!({
-                    "status": false,
-                    "error": redact_urls_in_text(&e.without_url().to_string()),
-                    "latency_ms": started.elapsed().as_millis() as u64,
-                    "route": route,
-                }),
-            ),
-        },
-        Err(e) => (
-            StatusCode::OK,
-            json!({
-                "status": false,
-                "error": redact_urls_in_text(&e.to_string()),
-                "route": route,
-            }),
-        ),
-    }
+            )
+        }
+    };
+    let result = match client.get(target_url).send().await {
+        Ok(resp) if resp.status().is_client_error() || resp.status().is_server_error() => {
+            let status = resp.status().as_u16();
+            proxy_test::Failure::http(status, route.proxy_url.is_some()).response(
+                &route,
+                started.elapsed(),
+                Some(status),
+            )
+        }
+        Ok(resp) => json!({
+            "status": true, "http_status": resp.status().as_u16(),
+            "latency_ms": started.elapsed().as_millis() as u64, "route": route,
+        }),
+        Err(err) => proxy_test::Failure::request(&err, &route, proxy.socks5_url.as_deref())
+            .await
+            .response(&route, started.elapsed(), None),
+    };
+    (StatusCode::OK, result)
 }
 
 struct SpecialSettingSpec {
@@ -1796,7 +1790,7 @@ mod set_proxy_tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://alice:private@{}", listener.local_addr().unwrap());
         params.insert("global_proxy".into(), url.clone());
-        for status in [204, 407] {
+        for status in [204, 407, 401, 503] {
             let respond = async {
                 let (socket, _) = listener.accept().await.unwrap();
                 let mut stream = BufReader::new(socket);
@@ -1829,10 +1823,21 @@ mod set_proxy_tests {
             .await
             .unwrap();
             assert_eq!(body["status"], status == 204);
+            if status != 204 {
+                assert_eq!(body["http_status"], status);
+                assert_eq!(
+                    body["error_code"],
+                    if status == 407 {
+                        "proxy_auth"
+                    } else {
+                        "http_status"
+                    }
+                );
+            }
             assert!(!body.to_string().contains("private"));
             assert_eq!(
                 engine.config_snapshot().proxy.global_endpoint(),
-                (status == 407).then_some(url.as_str())
+                (status != 204).then_some(url.as_str())
             );
             assert_eq!(engine.config_snapshot().proxy.no_proxy, ["*"]);
             if status == 204 {

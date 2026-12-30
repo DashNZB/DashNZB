@@ -1205,7 +1205,10 @@ test("proxy editors split pasted credentials and never forward masked passwords"
     esc: String, uiField: ({ id, value }) => { field(id).value = value || ""; return ""; },
     uiSelect: () => "", uiCheck: () => "", bindActionButtons() {},
     apiRequest: async (mode, params, opts) => {
-      if (mode === "proxy_test") probes.push({ params, opts });
+      if (mode === "proxy_test") {
+        probes.push({ params, opts });
+        return { ok: false, error: "Proxy authentication failed.", data: { http_status: 407, latency_ms: 32 } };
+      }
       return { ok: false, error: "offline" };
     },
     bindPostForm(id, mode, opts) { forms[id] = opts.params; },
@@ -1223,6 +1226,7 @@ test("proxy editors split pasted credentials and never forward masked passwords"
   assert.deepEqual(collect(), { no_proxy: "localhost" });
   const probe = field("px-global-test");
   await probe.click();
+  assert.match(field("px-global-result").innerHTML, /Proxy authentication failed. · HTTP 407 · 32 ms/);
   assert.equal(probes[0].params.global_proxy, undefined);
   assert.equal(probes[0].params.test_endpoint, "1");
   assert.equal(probes[0].opts.method, "POST");

@@ -82,7 +82,8 @@ A healthy instance returns `{"status":"ok","service":"dashnzb"}`.
 
 | Client | Connection | What to configure |
 | --- | --- | --- |
-| Sonarr, Radarr or Prowlarr | SABnzbd download client | Set the DashNZB host, port and API key. The default port is `8080`. |
+| Sonarr or Radarr | [Config → Sonarr and Radarr](REFERENCE.md#sonarr-and-radarr) | Enter its address and API key. DashNZB adds itself as a download client. |
+| Prowlarr | SABnzbd download client | Set the DashNZB host, port and API key. The default port is `8080`. |
 | NZBGet clients | [JSON-RPC](REFERENCE.md#nzbget-client-compatibility) | Use `/jsonrpc` and check the supported methods before switching. |
 | SABconnect++ | [Browser extension](REFERENCE.md#sabconnect) | Append `/sabconnect` to the server URL. |
 | Your own scripts | HTTP API | Send a [scoped key](REFERENCE.md#scoped-api-clients) in `X-Api-Key` to `/api?mode=queue&output=json`. |
@@ -91,6 +92,7 @@ In separate containers, use a shared Docker network and the server's container
 name as the host. Mount the finished download directory at the same path in
 each importer. For example, mount `$HOME/dashnzb-docker/complete` at
 `/data/complete` in Sonarr. Leave the private `admin/` directory out of that mount.
+If the paths differ, DashNZB can add the path mapping to Sonarr or Radarr.
 
 The examples bind to localhost. For remote access, configure
 [built-in HTTPS](REFERENCE.md#built-in-https) or a reverse proxy before

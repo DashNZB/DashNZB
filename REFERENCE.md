@@ -295,6 +295,29 @@ Renewal starts after two thirds of the certificate lifetime. Failures trigger a 
 
 ## Client APIs
 
+### Sonarr and Radarr
+
+Open **Config → Sonarr and Radarr**, or the last step of the setup wizard. Enter
+the address and API key of the program, and the address at which it reaches
+DashNZB. **Check Connection** changes no settings and lists what connecting would
+change:
+
+- DashNZB becomes a download client with the Admin API key. It takes over the
+  category, priority and tags of a SABnzbd or NZBGet client that is turned on.
+- The category is created in DashNZB if it does not exist.
+- A path mapping is added if the program has the finished downloads under
+  another path.
+- Other Usenet download clients are turned off if you select them. They stay in
+  the program, but it does not import their remaining downloads.
+
+To see whether the program can read the downloads, DashNZB creates an
+empty test folder among the finished downloads, looks for it through the program
+and removes it again. If the program cannot find it, enter the path that the folder
+has there. In a container, the folder also has to be mounted.
+
+Check again after changing folders, ports or API keys. Connecting requires
+`config_lock = false`. Plain HTTP works only for addresses on your own network.
+
 ### Scoped API clients
 
 Keep administrator credentials configured. Generate a separate high-entropy token per client

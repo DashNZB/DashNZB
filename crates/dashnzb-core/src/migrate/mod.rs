@@ -1,4 +1,6 @@
+mod api;
 mod nzbget;
+pub use api::{nzbget_conf_from_api, nzbget_history_record, sabnzbd_history_record};
 pub use nzbget::{is_nzbget_conf, parse_nzbget_rule};
 mod pickle;
 mod queue;
@@ -30,7 +32,43 @@ pub struct MigrationReport {
     pub imported_notifications: Vec<String>,
     pub imported_keys: Vec<String>,
     pub redacted_secrets_count: usize,
+    /// Servers whose password the source only showed as asterisks. They are imported
+    /// without one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub masked_server_passwords: Vec<String>,
     pub warnings: Vec<String>,
+}
+
+impl MigrationReport {
+    fn new() -> Self {
+        Self {
+            imported_servers: Vec::new(),
+            imported_categories: Vec::new(),
+            imported_rss_feeds: Vec::new(),
+            imported_schedules: 0,
+            imported_notifications: Vec::new(),
+            imported_keys: Vec::new(),
+            redacted_secrets_count: 0,
+            masked_server_passwords: Vec::new(),
+            warnings: Vec::new(),
+        }
+    }
+}
+
+/// Settings of a legacy configuration by section, before they are mapped to a `Config`.
+/// List values keep the INI list syntax (`a, "b, c"`).
+#[derive(Default)]
+struct LegacySections {
+    misc: HashMap<String, String>,
+    servers: HashMap<String, HashMap<String, String>>,
+    categories: HashMap<String, HashMap<String, String>>,
+    sorters: HashMap<String, HashMap<String, String>>,
+    rss_feeds: HashMap<String, HashMap<String, String>>,
+    rss_filters: HashMap<String, Vec<Vec<String>>>,
+    apprise: HashMap<String, String>,
+    nscript: HashMap<String, String>,
+    ncenter: HashMap<String, String>,
+    schedule_lines: Vec<String>,
 }
 
 /// Import a legacy nested INI configuration text into a DashNZB `Config`.
@@ -50,36 +88,45 @@ pub fn import_legacy_ini_with_context(
     ini_path: Option<&Path>,
     legacy_download_dir: Option<&Path>,
 ) -> Result<(Config, MigrationReport)> {
-    let mut cfg = Config::with_base_dir(&base_dir);
-    let mut report = MigrationReport {
-        imported_servers: Vec::new(),
-        imported_categories: Vec::new(),
-        imported_rss_feeds: Vec::new(),
-        imported_schedules: 0,
-        imported_notifications: Vec::new(),
-        imported_keys: Vec::new(),
-        redacted_secrets_count: 0,
-        warnings: Vec::new(),
-    };
-
     if is_nzbget_conf(ini_text) {
+        let mut cfg = Config::with_base_dir(&base_dir);
+        let mut report = MigrationReport::new();
         nzbget::apply(ini_text, &mut cfg, &mut report)?;
         return Ok((cfg, report));
     }
+    apply_legacy_sections(
+        parse_legacy_ini(ini_text),
+        base_dir,
+        ini_path,
+        legacy_download_dir,
+    )
+}
 
-    // Parse simple nested INI format (`[section]`, `[[subsection]]`)
+/// Import the `config` object of SABnzbd's `mode=get_config` API answer.
+pub fn import_sabnzbd_api_config(
+    config: &serde_json::Value,
+    base_dir: PathBuf,
+) -> Result<(Config, MigrationReport)> {
+    apply_legacy_sections(api::sabnzbd_sections(config), base_dir, None, None)
+}
+
+/// Parse simple nested INI format (`[section]`, `[[subsection]]`)
+fn parse_legacy_ini(ini_text: &str) -> LegacySections {
     let mut section = String::new();
     let mut subsection = String::new();
-    let mut misc: HashMap<String, String> = HashMap::new();
-    let mut servers: HashMap<String, HashMap<String, String>> = HashMap::new();
-    let mut categories: HashMap<String, HashMap<String, String>> = HashMap::new();
-    let mut sorters: HashMap<String, HashMap<String, String>> = HashMap::new();
-    let mut rss_feeds: HashMap<String, HashMap<String, String>> = HashMap::new();
-    let mut rss_filters: HashMap<String, Vec<Vec<String>>> = HashMap::new();
-    let mut apprise: HashMap<String, String> = HashMap::new();
-    let mut nscript: HashMap<String, String> = HashMap::new();
-    let mut ncenter: HashMap<String, String> = HashMap::new();
-    let mut schedule_lines: Vec<String> = Vec::new();
+    let mut out = LegacySections::default();
+    let LegacySections {
+        misc,
+        servers,
+        categories,
+        sorters,
+        rss_feeds,
+        rss_filters,
+        apprise,
+        nscript,
+        ncenter,
+        schedule_lines,
+    } = &mut out;
 
     for raw_line in ini_text.lines() {
         let line = raw_line.trim();
@@ -167,6 +214,29 @@ pub fn import_legacy_ini_with_context(
             }
         }
     }
+    out
+}
+
+fn apply_legacy_sections(
+    sections: LegacySections,
+    base_dir: PathBuf,
+    ini_path: Option<&Path>,
+    legacy_download_dir: Option<&Path>,
+) -> Result<(Config, MigrationReport)> {
+    let mut cfg = Config::with_base_dir(&base_dir);
+    let mut report = MigrationReport::new();
+    let LegacySections {
+        mut misc,
+        servers,
+        categories,
+        sorters,
+        rss_feeds,
+        rss_filters,
+        apprise,
+        nscript,
+        ncenter,
+        schedule_lines,
+    } = sections;
 
     // The 5.2 UI also calls the retention selector history_retention_option.
     // Only import self-contained policies. A bare selector like days-archive
@@ -754,7 +824,11 @@ pub fn import_legacy_ini_with_context(
                 .rsplit_once(':')
                 .and_then(|(h, p)| p.parse::<u16>().ok().map(|pn| (h.to_string(), pn)))
                 .unwrap_or_else(|| (srv.clone(), 587));
-            let pw = misc.get("email_pwd").cloned().unwrap_or_default();
+            let pw = misc
+                .get("email_pwd")
+                .filter(|v| !is_masked_secret(v))
+                .cloned()
+                .unwrap_or_default();
             if !pw.is_empty() {
                 report.redacted_secrets_count += 1;
             }
@@ -847,6 +921,10 @@ pub fn import_legacy_ini_with_context(
             expire_date: map.get("expire_date").cloned().filter(|s| !s.is_empty()),
             ..ServerConfig::default()
         };
+        if is_masked_secret(&sc.password) {
+            sc.password.clear();
+            report.masked_server_passwords.push(sname.clone());
+        }
         if !sc.password.is_empty() {
             report.redacted_secrets_count += 1;
         }
@@ -1254,6 +1332,11 @@ fn rss_uris(raw: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// True for a password the source replaced with asterisks.
+fn is_masked_secret(value: &str) -> bool {
+    value.len() >= 3 && value.bytes().all(|b| b == b'*')
 }
 
 fn parse_legacy_rss_filter(parts: &[String]) -> Option<RssFilterRule> {

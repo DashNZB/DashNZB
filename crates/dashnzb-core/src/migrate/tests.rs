@@ -1124,3 +1124,240 @@ uri = "https://b.invalid/rss?cat=1,2", https://c.invalid/rss
     assert_eq!(two.uri, "https://b.invalid/rss?cat=1,2");
     assert_eq!(two.uris, ["https://c.invalid/rss"]);
 }
+
+#[test]
+fn sabnzbd_api_config_matches_the_same_settings_from_an_ini_file() {
+    let api = serde_json::json!({
+        "misc": {
+            "bandwidth_perc": 80,
+            "bandwidth_max": "10M",
+            "cleanup_list": [".tmp", "covers/a,b.jpg"],
+            "schedlines": ["1 0 3 1234567 pause", "1 30 6 1234567 resume"],
+            "email_pwd": "**********",
+            "password": "**********",
+        },
+        "servers": [{
+            "name": "news.invalid", "displayname": "Main", "host": "news.invalid", "port": 563,
+            "timeout": 60, "username": "u1", "password": "**********", "connections": 20,
+            "ssl": 1, "ssl_verify": 3, "ssl_ciphers": "", "enable": true, "required": false,
+            "optional": false, "retention": 0, "expire_date": "", "quota": "",
+            "priority": 1, "notes": ""
+        }, {
+            "name": "open.invalid", "displayname": "Open", "host": "open.invalid", "port": 119,
+            "username": "", "password": "", "connections": 2, "ssl": 0, "enable": 0
+        }],
+        "categories": [
+            {"name": "*", "order": 0, "pp": "3", "script": "None", "dir": "", "newzbin": "", "priority": 0},
+            {"name": "tv", "order": 1, "pp": "", "script": "Default", "dir": "TV", "newzbin": "", "priority": -100}
+        ],
+        "sorters": [{
+            "name": "Shows", "order": 0, "min_size": "50M", "multipart_label": "",
+            "sort_string": "%sn/%fn", "sort_cats": ["tv"], "sort_type": [1], "is_active": 1
+        }],
+        "rss": [{
+            "name": "feed", "uri": ["https://a.invalid/rss?cat=1,2", "https://b.invalid/rss"],
+            "cat": "tv", "pp": "", "script": "", "enable": 1, "priority": -100,
+            "filter10": ["", "", "", "R", "last", "", "1"],
+            "filter2": ["tv", "3", "None", "A", "a,b", "1", "1"],
+        }],
+    });
+    let ini = r#"[misc]
+bandwidth_perc = 80
+bandwidth_max = 10M
+cleanup_list = .tmp, "covers/a,b.jpg"
+schedlines = 1 0 3 1234567 pause, 1 30 6 1234567 resume
+[servers]
+[[news.invalid]]
+displayname = Main
+host = news.invalid
+port = 563
+timeout = 60
+username = u1
+password = **********
+connections = 20
+ssl = 1
+ssl_verify = 3
+ssl_ciphers = ""
+enable = 1
+required = 0
+optional = 0
+retention = 0
+expire_date = ""
+priority = 1
+notes = ""
+[[open.invalid]]
+displayname = Open
+host = open.invalid
+port = 119
+connections = 2
+ssl = 0
+enable = 0
+[categories]
+[[*]]
+pp = 3
+script = None
+dir = ""
+newzbin = ""
+priority = 0
+[[tv]]
+order = 1
+pp = ""
+script = Default
+dir = TV
+newzbin = ""
+priority = -100
+[sorters]
+[[Shows]]
+order = 0
+min_size = 50M
+multipart_label = ""
+sort_string = %sn/%fn
+sort_cats = tv,
+sort_type = 1,
+is_active = 1
+[rss]
+[[feed]]
+uri = "https://a.invalid/rss?cat=1,2", https://b.invalid/rss
+cat = tv
+pp = ""
+script = ""
+enable = 1
+priority = -100
+filter2 = tv, 3, None, A, "a,b", 1, 1
+filter10 = "", "", "", R, last, "", 1
+"#;
+    let (from_api, api_report) = import_sabnzbd_api_config(&api, "data".into()).unwrap();
+    let (from_ini, ini_report) = import_legacy_ini(ini, "data".into()).unwrap();
+    let json = |cfg: &Config| {
+        let mut v = serde_json::to_value(cfg).unwrap();
+        // Random per instance.
+        for key in ["api_key", "nzb_key"] {
+            v.as_object_mut().unwrap().remove(key);
+        }
+        v
+    };
+    assert_eq!(json(&from_api), json(&from_ini));
+    assert_eq!(api_report.warnings, ini_report.warnings);
+    assert_eq!(api_report.masked_server_passwords, ["news.invalid"]);
+    assert_eq!(ini_report.masked_server_passwords, ["news.invalid"]);
+
+    assert_eq!(from_api.servers.len(), 2);
+    assert_eq!(from_api.servers[0].password, "");
+    assert_eq!(from_api.servers[0].connections, 20);
+    assert!(from_api.servers[0].ssl);
+    assert!(!from_api.servers[1].enabled);
+    assert_eq!(from_api.cleanup_list, [".tmp", "covers/a,b.jpg"]);
+    assert_eq!(from_api.schedules.len(), 2);
+    assert_eq!(from_api.sorting[0].sort_type, SortType::Tv);
+    assert_eq!(from_api.rss_feeds[0].uris, ["https://b.invalid/rss"]);
+    assert_eq!(from_api.rss_feeds[0].filters[0].pattern, "a,b");
+    assert_eq!(from_api.rss_feeds[0].filters[1].pattern, "last");
+    assert!(!serde_json::to_string(&json(&from_api))
+        .unwrap()
+        .contains("***"));
+}
+
+#[test]
+fn sabnzbd_api_config_tolerates_unexpected_shapes() {
+    for config in [
+        serde_json::json!(null),
+        serde_json::json!({"misc": [], "servers": {}, "rss": "x", "categories": [1, {"name": 5}, {}]}),
+        serde_json::json!({"rss": [{"name": "f", "filterx": ["a"], "filter0": "a", "uri": null}]}),
+    ] {
+        let (cfg, report) = import_sabnzbd_api_config(&config, "data".into()).unwrap();
+        assert!(cfg.servers.is_empty());
+        assert!(report.imported_rss_feeds.is_empty());
+    }
+}
+
+#[test]
+fn nzbget_api_options_become_a_conf_without_injected_lines() {
+    let conf = nzbget_conf_from_api(&serde_json::json!([
+        {"Name": "ConfigFile", "Value": "/etc/nzbget.conf"},
+        {"Name": "MainDir", "Value": "/downloads"},
+        {"Name": "Server1.Host", "Value": "news.invalid\nServer2.Host=evil.invalid"},
+        {"Name": "Server3.Host", "Value": "news3.invalid"},
+        {"Name": "Server3.Username", "Value": "u"},
+        {"Name": "Server3.Password", "Value": "***"},
+        {"Name": "Bad=Name", "Value": "x"},
+        {"Name": "[misc]", "Value": "x"},
+        {"Name": 5, "Value": "x"},
+        {"Value": "x"},
+    ]));
+    assert!(is_nzbget_conf(&conf));
+    assert_eq!(conf.lines().count(), 6);
+    let (cfg, report) = import_legacy_ini(&conf, "data".into()).unwrap();
+    assert_eq!(cfg.servers.len(), 1);
+    assert_eq!(cfg.servers[0].host, "news3.invalid");
+    assert_eq!(cfg.servers[0].password, "");
+    assert_eq!(report.masked_server_passwords, ["nzbget-server-3"]);
+}
+
+#[test]
+fn sabnzbd_history_records_keep_finished_jobs_without_indexer_keys() {
+    let slot = serde_json::json!({
+        "nzo_id": "SABnzbd_nzo_abc", "name": "Show", "nzb_name": "Show.nzb", "category": "tv",
+        "pp": "D", "script": "None", "status": "Completed", "fail_message": "",
+        "bytes": 5_000_000_000u64, "storage": "/done/Show", "path": "/tmp/Show",
+        "completed": 1_700_000_000, "download_time": 60, "postproc_time": 5,
+        "url": "https://idx.invalid/api?t=get&apikey=SECRETKEY", "retry": true, "archive": true,
+        "password": "pw", "report": "", "loaded": false, "size": "4.7 GB",
+        "stage_log": [
+            {"name": "Source", "actions": ["https://idx.invalid/api?t=get&apikey=SECRETKEY"]},
+            {"name": "Download", "actions": ["Downloaded in 1 minute"]}
+        ]
+    });
+    let rec = sabnzbd_history_record(&slot).unwrap();
+    assert_eq!(rec.nzo_id, "SABnzbd_nzo_abc");
+    assert_eq!(rec.status, "Completed");
+    assert_eq!(rec.bytes, 5_000_000_000);
+    assert_eq!(rec.completed, 1_700_000_000);
+    assert_eq!(rec.retry_count, 0);
+    assert!(rec.archived);
+    assert_eq!(rec.stage_log.len(), 2);
+    assert_eq!(rec.password, None);
+    assert!(!serde_json::to_string(&rec).unwrap().contains("SECRETKEY"));
+
+    let with = |key: &str, value: serde_json::Value| {
+        let mut slot = slot.clone();
+        slot[key] = value;
+        sabnzbd_history_record(&slot)
+    };
+    for status in ["Extracting", "Queued", "Deleted", ""] {
+        assert!(with("status", status.into()).is_none(), "{status}");
+    }
+    assert!(with("nzo_id", "".into()).is_none());
+    assert!(with("nzo_id", serde_json::Value::Null).is_none());
+}
+
+#[test]
+fn nzbget_history_records_map_status_and_size() {
+    let item = |kind: &str, status: &str| {
+        nzbget_history_record(&serde_json::json!({
+            "NZBID": 7, "Kind": kind, "Name": "Show", "NZBFilename": "Show.nzb",
+            "URL": "https://idx.invalid/api?apikey=SECRETKEY", "Status": status,
+            "HistoryTime": 1_700_000_000, "DestDir": "/dst/Show", "FinalDir": "",
+            "Category": "", "FileSizeLo": -1_294_967_296i64, "FileSizeHi": 1,
+            "DownloadTimeSec": 60, "PostTotalTimeSec": 5
+        }))
+    };
+    let rec = item("NZB", "SUCCESS/ALL").unwrap();
+    assert_eq!(rec.nzo_id, "nzbget_7_1700000000");
+    assert_eq!(rec.status, "Completed");
+    assert_eq!(rec.bytes, (1u64 << 32) + 3_000_000_000);
+    assert_eq!(rec.category, "*");
+    assert_eq!(rec.storage, "/dst/Show");
+    assert!(!serde_json::to_string(&rec).unwrap().contains("SECRETKEY"));
+    for status in ["WARNING/SCRIPT", "WARNING/HEALTH", "SUCCESS/MARK"] {
+        assert_eq!(item("NZB", status).unwrap().status, "Completed", "{status}");
+    }
+    for status in ["FAILURE/PAR", "WARNING/SPACE", "WARNING/PASSWORD"] {
+        let rec = item("NZB", status).unwrap();
+        assert_eq!(rec.status, "Failed", "{status}");
+        assert!(rec.fail_message.contains(status));
+    }
+    assert!(item("NZB", "DELETED/MANUAL").is_none());
+    assert!(item("NZB", "").is_none());
+    assert!(item("URL", "FAILURE/FETCH").is_none());
+    assert!(item("DUP", "SUCCESS/HIDDEN").is_none());
+}

@@ -35,7 +35,7 @@ fn unwrap_legacy_slots<'a>(
 }
 
 /// Map one slot of a legacy history API answer.
-fn legacy_history_record(
+pub(super) fn legacy_history_record(
     item: &serde_json::Value,
     fallback_id: impl FnOnce() -> String,
 ) -> HistoryRecord {

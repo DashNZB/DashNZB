@@ -187,7 +187,11 @@ fn server(
     } else {
         get(f, "name")
     };
-    let password = get(f, "password");
+    let mut password = get(f, "password");
+    if super::is_masked_secret(password) {
+        report.masked_server_passwords.push(name.clone());
+        password = "";
+    }
     if password.starts_with("sec:") || password.contains("${") {
         return None;
     }

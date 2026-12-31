@@ -279,6 +279,7 @@
             help: I18N.t("If {app} runs in a container, the container also needs access to this folder.", { app: name }),
             example: "/downloads",
             autocomplete: "off",
+            disabled: !!busy,
           })}</div>
           <div class="row"><button type="submit" class="secondary" id="arr-check-folder" ${busy ? "disabled" : ""}>${esc(I18N.t("Check Folder"))}</button></div>`;
       default:

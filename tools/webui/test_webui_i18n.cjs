@@ -1399,7 +1399,11 @@ test("a folder that Sonarr cannot find is checked again under the path it has th
   assert.doesNotMatch(out(), /id="arr-off-3"[^>]* checked/);
   type("arr-local", "/tv");
   assert.match(out(), /id="arr-local"/);
-  await check();
+  assert.doesNotMatch(out(), /id="arr-local"[^>]* disabled/);
+  const checking = check();
+  // The mapping shown afterwards belongs to the path that was sent.
+  assert.match(out(), /id="arr-local"[^>]* disabled/);
+  await checking;
   assert.equal(calls[1].params.local_path, "/tv");
   assert.match(out(), /Add the path mapping/);
   // Another address has other folders.

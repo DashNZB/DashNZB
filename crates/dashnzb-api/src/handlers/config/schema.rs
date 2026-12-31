@@ -274,6 +274,7 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
     ("ipv6_staging", "network test on the Status page"),
     ("postproc_priority_supported", "capability, not a setting"),
     ("keep_awake_supported", "capability, not a setting"),
+    ("listen_addresses", "capability, not a setting"),
     ("pending_restart", "status, not a setting"),
     ("pending_restart_fields", "status, not a setting"),
     ("cli_overridden_fields", "status, not a setting"),

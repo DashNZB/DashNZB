@@ -1152,6 +1152,10 @@ fn apply_misc_setting(
             if h.is_empty() {
                 return bad_request("Listen host cannot be empty");
             }
+            // The program could not start again. An address already saved stays as it is.
+            if h != c.host && !crate::https::listen::can_listen_on(&h) {
+                return bad_request("The computer running DashNZB does not have this address");
+            }
             c.host = h.clone();
             return misc_ok("host", h);
         }

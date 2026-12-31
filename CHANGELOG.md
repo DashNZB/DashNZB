@@ -24,6 +24,7 @@ change configuration or API behaviour; such changes are listed under
 
 ### Changed
 
+- DashNZB refuses a listen address that the computer does not have.
 - Direct Unpack uses up to three CPU cores for RAR archives stored without
   compression and unpacks them up to 1.7 times as fast (measured on an Apple
   M5 Max).

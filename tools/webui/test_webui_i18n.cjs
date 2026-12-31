@@ -4086,6 +4086,7 @@ const SERVER_MESSAGES = [
   "Failed to persist configuration",
   "Local access required",
   "Listen host cannot be empty",
+  "The computer running DashNZB does not have this address",
   "HTTP and HTTPS require distinct ports",
   "Invalid IANA time zone",
   "Expected an absolute backup directory",

@@ -1991,5 +1991,6 @@
   "RSS feed '{name}' not found": "RSS 피드 ‘{name}’을(를) 찾을 수 없습니다",
   "No enabled sorting rules configured": "사용 중인 정리 규칙이 없습니다",
   "Could not extract movie/TV/date metadata from sample name": "예시 이름에서 영화, TV 프로그램, 날짜를 인식하지 못했습니다",
-  "No enabled sorting rule matched the category and media type": "카테고리와 미디어 유형에 맞는 사용 중인 정리 규칙이 없습니다"
+  "No enabled sorting rule matched the category and media type": "카테고리와 미디어 유형에 맞는 사용 중인 정리 규칙이 없습니다",
+  "The computer running DashNZB does not have this address": "DashNZB를 실행하는 컴퓨터에 이 주소가 없습니다"
 }

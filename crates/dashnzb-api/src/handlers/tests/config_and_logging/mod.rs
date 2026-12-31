@@ -1206,6 +1206,35 @@ async fn batch_line_speed_survives_restart_without_temporary_percentage() {
 }
 
 #[tokio::test]
+async fn listen_host_must_be_an_address_of_this_computer() {
+    let api = TestApiHarness::new(false).await;
+    let before = api.engine.config_snapshot().host.clone();
+    let api_ref = &api;
+    let set = |host: &'static str| async move {
+        let query = "mode=set_config&section=misc&keyword=host";
+        let reply = api_ref.post_form_resp(query, &[("value", host)]).await;
+        reply.json::<Value>().await.unwrap()
+    };
+    let refused = set("192.0.2.1").await;
+    assert_eq!(refused["status"], false);
+    assert_eq!(
+        refused["error"],
+        "The computer running DashNZB does not have this address"
+    );
+    assert_eq!(api.engine.config_snapshot().host, before);
+
+    // An address that is gone at the moment must not block saving the other settings.
+    api.engine
+        .update_config(|cfg| cfg.host = "192.0.2.1".into());
+    assert_eq!(set("192.0.2.1").await["status"], true);
+    assert_eq!(set("0.0.0.0").await["status"], true);
+
+    let config = api.get_json("mode=get_config").await;
+    let offered = config["config"]["misc"]["listen_addresses"].as_array();
+    assert!(offered.unwrap().iter().all(|ip| ip != "127.0.0.1"));
+}
+
+#[tokio::test]
 async fn listener_restart_only_when_settings_change() {
     let api = TestApiHarness::new(false).await;
     let cfg = api.engine.config_snapshot();

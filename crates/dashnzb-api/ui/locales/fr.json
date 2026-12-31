@@ -1991,5 +1991,6 @@
   "RSS feed '{name}' not found": "Flux RSS « {name} » introuvable",
   "No enabled sorting rules configured": "Aucune règle de tri activée",
   "Could not extract movie/TV/date metadata from sample name": "Aucun film, série ou date reconnu dans le nom d'exemple",
-  "No enabled sorting rule matched the category and media type": "Aucune règle de tri activée ne correspond à la catégorie et au type de média"
+  "No enabled sorting rule matched the category and media type": "Aucune règle de tri activée ne correspond à la catégorie et au type de média",
+  "The computer running DashNZB does not have this address": "L’ordinateur qui exécute DashNZB n’a pas cette adresse"
 }

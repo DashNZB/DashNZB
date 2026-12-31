@@ -102,6 +102,7 @@ fn build_misc_config_map(
         "dirscan_dir": opt_path_str(&cfg.watch_dir),
         "nzb_backup_dir": opt_path_str(&cfg.nzb_backup_dir),
         "host": effective_host,
+        "listen_addresses": crate::https::listen::network_addresses(),
         "port": effective_port,
         "url_base": cfg.url_base,
         "quota_timezone":cfg.quota_timezone,

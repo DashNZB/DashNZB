@@ -1991,5 +1991,6 @@
   "RSS feed '{name}' not found": "RSS フィード「{name}」が見つかりません",
   "No enabled sorting rules configured": "有効なソートルールがありません",
   "Could not extract movie/TV/date metadata from sample name": "サンプル名から映画、テレビ番組、日付を認識できませんでした",
-  "No enabled sorting rule matched the category and media type": "カテゴリとメディアの種類に一致する有効なソートルールがありません"
+  "No enabled sorting rule matched the category and media type": "カテゴリとメディアの種類に一致する有効なソートルールがありません",
+  "The computer running DashNZB does not have this address": "DashNZB を実行しているコンピューターにこのアドレスはありません"
 }

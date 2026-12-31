@@ -800,6 +800,7 @@ dependencies = [
  "futures",
  "hex",
  "hyper-util",
+ "if-addrs",
  "instant-acme",
  "jiff",
  "parking_lot",

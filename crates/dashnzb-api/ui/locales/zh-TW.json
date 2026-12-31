@@ -1991,5 +1991,6 @@
   "RSS feed '{name}' not found": "找不到 RSS 來源「{name}」",
   "No enabled sorting rules configured": "沒有啟用的整理規則",
   "Could not extract movie/TV/date metadata from sample name": "無法從範例名稱辨識電影、節目或日期",
-  "No enabled sorting rule matched the category and media type": "沒有符合此分類和媒體類型的已啟用整理規則"
+  "No enabled sorting rule matched the category and media type": "沒有符合此分類和媒體類型的已啟用整理規則",
+  "The computer running DashNZB does not have this address": "執行 DashNZB 的電腦沒有這個位址"
 }

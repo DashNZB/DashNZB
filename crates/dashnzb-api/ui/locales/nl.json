@@ -1991,5 +1991,6 @@
   "RSS feed '{name}' not found": "RSS-feed ‘{name}’ niet gevonden",
   "No enabled sorting rules configured": "Geen sorteerregel ingeschakeld",
   "Could not extract movie/TV/date metadata from sample name": "Geen film, serie of datum herkend in de voorbeeldnaam",
-  "No enabled sorting rule matched the category and media type": "Geen ingeschakelde sorteerregel past bij de categorie en het mediatype"
+  "No enabled sorting rule matched the category and media type": "Geen ingeschakelde sorteerregel past bij de categorie en het mediatype",
+  "The computer running DashNZB does not have this address": "De computer waarop DashNZB draait heeft dit adres niet"
 }

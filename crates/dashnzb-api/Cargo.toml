@@ -11,6 +11,7 @@ quick-xml.workspace = true
 ring.workspace = true
 anyhow.workspace = true
 hyper-util = { version = "0.1", features = ["client-legacy", "server-auto", "service", "tokio"] }
+if-addrs = "0.15"
 instant-acme = { version = "0.8.6", features = ["rcgen"] }
 rustls.workspace = true
 rustls-pemfile.workspace = true

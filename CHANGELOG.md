@@ -25,7 +25,8 @@ change configuration or API behaviour; such changes are listed under
 ### Changed
 
 - The listen address is now a list of this computer's addresses. DashNZB
-  refuses an address the computer does not have.
+  refuses an address the computer does not have, and warns before a change that
+  can lock you out because you opened the page from another device.
 - Direct Unpack uses up to three CPU cores for RAR archives stored without
   compression and unpacks them up to 1.7 times as fast (measured on an Apple
   M5 Max).

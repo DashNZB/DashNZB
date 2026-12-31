@@ -1996,5 +1996,7 @@
   "All addresses": "Alle adressen",
   "All IPv4 addresses": "Alle IPv4-adressen",
   "Choose all addresses to open DashNZB from phones and other computers. “This computer only” allows no other device.": "Kies alle adressen om DashNZB op telefoons en andere computers te openen. ‘Alleen deze computer’ laat geen ander apparaat toe.",
+  "You opened this page over the network. After the restart, only the computer running DashNZB can open it, so you may lose access.": "Je hebt deze pagina via het netwerk geopend. Na de herstart kan alleen de computer waarop DashNZB draait haar openen, dus je kunt de toegang verliezen.",
+  "Allow this computer only": "Alleen deze computer toestaan",
   "The computer running DashNZB does not have this address": "De computer waarop DashNZB draait heeft dit adres niet"
 }

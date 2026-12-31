@@ -85,6 +85,25 @@ test("the listen address offers the addresses of the computer and keeps the save
   assert.equal(locked.param, undefined);
 });
 
+test("limiting access to the computer itself asks first when the page came over the network", async () => {
+  const asked = [];
+  const ask = answer => async (_, message) => { asked.push(message); return answer; };
+  const save = (page, host, answer) => page.confirmListen([["port", "8080"], ["host", host]], ask(answer));
+  const remote = listenPage("192.168.1.5", false, { host: "0.0.0.0" });
+  for (const host of ["127.0.0.1", "localhost", "::1"]) {
+    assert.equal(await save(remote, host, false), false, host);
+    assert.equal(await save(remote, host, true), true, host);
+  }
+  assert.equal(asked.length, 6);
+  assert.match(asked[0], /you may lose access/);
+  assert.equal(await save(remote, "::", false), true);
+  assert.equal(await remote.confirmListen([["nice", "1"]], ask(false)), true);
+  // Already saved, or opened on the computer itself: also through a proxy or an SSH tunnel.
+  assert.equal(await save(listenPage("192.168.1.5", false, { host: "127.0.0.1" }), "127.0.0.1", false), true);
+  assert.equal(await save(listenPage("nas.example.org", true, { host: "0.0.0.0" }), "127.0.0.1", false), true);
+  assert.equal(asked.length, 6);
+});
+
 test("a changed listen address leads to the new page address", () => {
   const at = (hostname, host, more) => {
     const misc = { host, port: 9090, url_base: "/nzb/", ...more };

@@ -891,6 +891,21 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
     return next.href;
   }
 
+  // The warning to show when `host` would shut out this browser. The server knows whether the
+  // connection comes from its own computer; the page address does not tell behind a proxy or tunnel.
+  function lostAccessWarning(host) {
+    return LOOPBACK.test(bareHost(host)) && APP.state.authInfo?.client_loopback === false
+      ? I18N.t("You opened this page over the network. After the restart, only the computer running DashNZB can open it, so you may lose access.")
+      : "";
+  }
+
+  async function confirmListen(entries, confirmChange) {
+    const host = entries.find(([key]) => key === "host")?.[1];
+    if (host === undefined || host === bareHost(APP.state.config?.misc?.host)) return true;
+    const warning = lostAccessWarning(host);
+    return !warning || confirmChange(document.getElementById("g-host"), warning, "", I18N.t("Allow this computer only"), I18N.t("Listen address"));
+  }
+
   function openDirBrowserModal(targetInputId, triggerEl) {
     const input = document.getElementById(targetInputId);
     let currentPath = input ? input.value.trim() : "";
@@ -983,5 +998,5 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
 
   }
 
-  return { bindConfigValidation, timingNote, settingTiming, hasTiming, bindClientKeys, queueChecks, bindCoveredChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, listenField, reconnectHost, movedAddress, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch, settingTitle, withoutPlaced };
+  return { bindConfigValidation, timingNote, settingTiming, hasTiming, bindClientKeys, queueChecks, bindCoveredChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, listenField, reconnectHost, movedAddress, lostAccessWarning, confirmListen, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch, settingTitle, withoutPlaced };
 };

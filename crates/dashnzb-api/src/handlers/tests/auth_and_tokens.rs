@@ -278,6 +278,7 @@ async fn test_auth_matrix_scopes_session_csrf_and_minimal_bootstrap() {
             "can_manage_queue",
             "can_write_config",
             "client_local",
+            "client_loopback",
             "via_trusted_proxy",
             "username",
             "csrf_token",
@@ -298,6 +299,7 @@ async fn test_auth_matrix_scopes_session_csrf_and_minimal_bootstrap() {
     assert!(full_auth.get("inet_exposure").is_some());
     assert!(full_auth.get("search_enabled").is_some());
     assert!(full_auth.get("ui_refresh_secs").is_some());
+    assert_eq!(full_auth["client_loopback"], true);
     assert_eq!(full_auth["can_write_config"], true);
 
     // 3. NZB key mode=auth omits admin config fields and cannot access search/config/queue.

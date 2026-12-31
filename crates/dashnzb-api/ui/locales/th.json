@@ -1996,5 +1996,7 @@
   "All addresses": "ที่อยู่ทั้งหมด",
   "All IPv4 addresses": "ที่อยู่ IPv4 ทั้งหมด",
   "Choose all addresses to open DashNZB from phones and other computers. “This computer only” allows no other device.": "เลือกที่อยู่ทั้งหมดเพื่อเปิด DashNZB จากโทรศัพท์และคอมพิวเตอร์เครื่องอื่น หากเลือก “เฉพาะคอมพิวเตอร์นี้” อุปกรณ์อื่นจะเปิดไม่ได้",
+  "You opened this page over the network. After the restart, only the computer running DashNZB can open it, so you may lose access.": "คุณเปิดหน้านี้ผ่านเครือข่าย หลังรีสตาร์ต จะเปิดได้เฉพาะบนคอมพิวเตอร์ที่รัน DashNZB เท่านั้น คุณอาจเชื่อมต่อไม่ได้",
+  "Allow this computer only": "อนุญาตเฉพาะคอมพิวเตอร์นี้",
   "The computer running DashNZB does not have this address": "คอมพิวเตอร์ที่รัน DashNZB ไม่มีที่อยู่นี้"
 }

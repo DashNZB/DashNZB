@@ -1996,5 +1996,7 @@
   "All addresses": "所有地址",
   "All IPv4 addresses": "所有 IPv4 地址",
   "Choose all addresses to open DashNZB from phones and other computers. “This computer only” allows no other device.": "要从手机或其他电脑打开 DashNZB，请选择所有地址。选择“仅本机”后，其他设备无法访问。",
+  "You opened this page over the network. After the restart, only the computer running DashNZB can open it, so you may lose access.": "你正在通过网络访问此页面。重启后，只有运行 DashNZB 的电脑能打开它，你可能会无法连接。",
+  "Allow this computer only": "仅允许本机访问",
   "The computer running DashNZB does not have this address": "运行 DashNZB 的电脑没有这个地址"
 }

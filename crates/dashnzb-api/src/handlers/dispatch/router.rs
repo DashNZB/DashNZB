@@ -536,6 +536,7 @@ async fn route_api_mode_inner(
                     "username": session_user,
                     "csrf_token": session_csrf,
                     "client_local": client.is_local,
+                    "client_loopback": client.peer_ip.is_loopback(),
                     "via_trusted_proxy": client.via_trusted_proxy,
                     "config_lock": cfg.config_lock,
                     "inet_exposure": cfg.inet_exposure as u8,

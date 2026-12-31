@@ -70,7 +70,7 @@
 
   const {
     timingNote, settingTiming, hasTiming,
-    bindClientKeys, queueChecks, bindCoveredChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, listenField, reconnectHost, movedAddress, bindConfigValidation, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch, settingTitle, withoutPlaced,
+    bindClientKeys, queueChecks, bindCoveredChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, listenField, reconnectHost, movedAddress, lostAccessWarning, confirmListen, bindConfigValidation, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch, settingTitle, withoutPlaced,
   } = window.NZB_CONFIG_FIELDS(section => {
     creatingSection = section;
     invalidateAndRender();
@@ -100,6 +100,7 @@
       if (entries.some(([k,v]) => k === "publish_conflict" && v === "overwrite") &&
           APP.state.config?.misc?.publish_conflict !== "overwrite" &&
           !await confirmChange(document.getElementById("sw-publish_conflict"), I18N.t("This cannot be undone."), "", I18N.t("Overwrite existing files permanently"), I18N.t("When output names conflict"))) return;
+      if (!await confirmListen(entries, confirmChange)) return;
       const res = await saveMiscPair("batch", JSON.stringify(entries));
       if (!res.ok) return form.showSaveError(res);
       APP.formSaved(submitted);
@@ -1429,7 +1430,9 @@
     if (restartBtn) {
       restartBtn.addEventListener("click", async () => {
         if (restartBtn.disabled) return;
-        let nextAddress = pendingRestartFields.includes("host") ? movedAddress(cfg.misc) : "";
+        const hostPending = pendingRestartFields.includes("host");
+        const warning = hostPending ? lostAccessWarning(cfg.misc.host) : "";
+        let nextAddress = hostPending && !warning ? movedAddress(cfg.misc) : "";
         if (pendingRestartFields.includes("https")) {
           const result = await APP.apiRequest("https_status");
           if (result.stale || !restartBtn.isConnected) return;
@@ -1446,7 +1449,7 @@
         }
         APP.openModal({
           title: I18N.t("Restart Daemon"),
-          bodyEl: nextAddress ? I18N.t("Effective reconnect URL after network change:") + " " + nextAddress : I18N.t("Restart DashNZB now? Downloads will pause and progress will be saved. This page will reconnect automatically."),
+          bodyEl: warning || (nextAddress ? I18N.t("Effective reconnect URL after network change:") + " " + nextAddress : I18N.t("Restart DashNZB now? Downloads will pause and progress will be saved. This page will reconnect automatically.")),
           triggerEl: restartBtn,
           actions: [
             { label: I18N.t("cancel"), className: "secondary" },

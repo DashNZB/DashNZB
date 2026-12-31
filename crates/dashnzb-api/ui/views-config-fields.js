@@ -879,10 +879,11 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
   }
 
   // The new page address, or "" if the page stays where it is. Behind a domain name only the proxy knows.
+  // A loopback address moves nobody: the browser runs on that computer or connects through a proxy on it.
   function movedAddress(m) {
     const here = window.location.hostname;
     const host = reconnectHost(m);
-    if (!/^(localhost|[\d.]+|\[.+\])$/i.test(here) || host === here || (LOOPBACK.test(host) && LOOPBACK.test(here))) return "";
+    if (!/^(localhost|[\d.]+|\[.+\])$/i.test(here) || host === here || LOOPBACK.test(host)) return "";
     const next = new URL(window.location.href);
     next.hostname = host;
     next.port = String(m.port);

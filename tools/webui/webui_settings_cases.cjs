@@ -116,6 +116,8 @@ test("a changed listen address leads to the new page address", () => {
   assert.deepEqual(at("localhost", "fd39::1", { url_base: "" }), ["[fd39::1]", "http://[fd39::1]:9090/"]);
   assert.deepEqual(at("localhost", "127.0.0.1"), ["127.0.0.1", ""]);
   assert.deepEqual(at("nas.example.org", "10.0.0.20"), ["10.0.0.20", ""]);
+  // Through a proxy on the same computer: another device cannot open the loopback address.
+  for (const host of ["127.0.0.1", "localhost", "::1"]) assert.equal(at("192.168.1.5", host)[1], "", host);
 });
 
 test("legacy sequential mode resolves to the visible strategy only once", () => {

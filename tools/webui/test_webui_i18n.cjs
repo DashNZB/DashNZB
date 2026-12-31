@@ -1415,6 +1415,7 @@ test("each folder problem names what has to be corrected", async () => {
     [{ state: "wrong_mapping", local: "/old/tv" }, /Sonarr looks for <code>\/data\/tv<\/code> at <code>\/old\/tv<\/code> and does not find it there\. Correct the path mapping in Sonarr\./],
     [{ state: "closed" }, /Sonarr is not allowed to read the downloads in <code>\/data\/tv<\/code>\. Check the folder permissions\./],
     [{ state: "unwritable" }, /DashNZB cannot write to the folder <code>\/data\/tv<\/code>/],
+    [{ state: "unwritable", path: "/data/$$/$&" }, /DashNZB cannot write to the folder <code>\/data\/\$\$\/\$&amp;<\/code>/],
   ]) {
     const { type, check, out } = arrPage(() => ({ ok: true, data: { ...ARR_REPORT, folder: { path: "/data/tv", ...folder } } }));
     type("arr-url", "nas.lan:8989");

@@ -1345,7 +1345,8 @@
     Object.keys(code).forEach((name, i) => { marks[name] = `\u0000${i}\u0000`; });
     let html = esc(tr(key, { ...plain, ...marks }));
     Object.entries(code).forEach(([name, value], i) => {
-      html = html.replace(`\u0000${i}\u0000`, `<code>${esc(value)}</code>`);
+      // A function, because "$&" and the like in a plain replacement have a special meaning.
+      html = html.replace(`\u0000${i}\u0000`, () => `<code>${esc(value)}</code>`);
     });
     return html;
   }

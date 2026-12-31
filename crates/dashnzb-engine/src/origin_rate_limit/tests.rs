@@ -95,8 +95,8 @@ impl MockOriginServer {
         format!("http://127.0.0.1:{}{}", self.port, path)
     }
 
-    fn origin(&self) -> OriginKey {
-        OriginKey::from_url_str(&self.base_url()).unwrap()
+    fn origin(&self) -> RequestSlot {
+        RequestSlot::from_url_str(&self.base_url()).unwrap()
     }
 
     fn hit_count(&self) -> usize {
@@ -154,6 +154,88 @@ fn origin_key_normalizes_scheme_host_port_and_ignores_path_or_key() {
 
     assert!(OriginKey::from_url_str("ftp://example.com/file").is_none());
     assert!(OriginKey::from_url_str("http://example.com:0/api").is_none());
+}
+
+#[test]
+fn only_the_indexers_behind_prowlarr_get_their_own_slot() {
+    let slot = |url: &str| RequestSlot::from_url_str(url).unwrap();
+    let base = slot("http://127.0.0.1:9696/api");
+
+    let first = slot("http://127.0.0.1:9696/prowlarr/1/api?t=search&apikey=k&q=a");
+    assert_ne!(first, base);
+    assert_ne!(first, slot("http://127.0.0.1:9696/prowlarr/2/api?t=caps"));
+    assert_ne!(first, slot("http://127.0.0.1:9797/prowlarr/1/api"));
+    assert_eq!(first, slot("http://127.0.0.1:9696/1/api"));
+    assert_eq!(
+        first,
+        slot("http://127.0.0.1:9696/1/download?apikey=k&link=abc&file=a")
+    );
+
+    for other in [
+        "/123/download",
+        "/123/download?apikey=k",
+        "/123/details",
+        "/a1/api",
+        "/+1/api",
+        "/99999999999/api",
+        "//api",
+        "/api/1",
+        "/1",
+        "",
+    ] {
+        let url = format!("http://127.0.0.1:9696{other}");
+        assert_eq!(slot(&url), base, "{url}");
+    }
+}
+
+#[tokio::test]
+async fn indexers_behind_prowlarr_are_searched_together_and_limited_separately() {
+    let both_arrived = Arc::new(tokio::sync::Barrier::new(2));
+    let srv = MockOriginServer::spawn(move |req, _| {
+        let both_arrived = Arc::clone(&both_arrived);
+        async move {
+            if req.starts_with("GET /3/api") {
+                return http_response("429 Too Many Requests", "Retry-After: 600\r\n", "");
+            }
+            both_arrived.wait().await;
+            let title = &req["GET /".len()..][..1];
+            http_response(
+                "200 OK",
+                "Content-Type: application/xml\r\n",
+                &sample_rss_xml(title, &format!("http://127.0.0.1:9/{title}.nzb")),
+            )
+        }
+    })
+    .await;
+    let cfg = Config {
+        search_enabled: true,
+        proxy: local_no_proxy(),
+        indexers: (1..=3)
+            .map(|id| IndexerConfig {
+                id: format!("id-{id}"),
+                name: format!("indexer {id}"),
+                url: srv.url(&format!("/{id}/api")),
+                api_key: "shared".into(),
+                enabled: true,
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    };
+    let scheduler = Arc::new(OriginHttpScheduler::new(OriginSchedulerConfig {
+        min_start_interval: Duration::ZERO,
+        ..Default::default()
+    }));
+
+    for hits in [3, 5] {
+        let found = search_indexers_scheduled(&cfg, "a", None, 0, 10, Some(&scheduler), None).await;
+        let mut titles: Vec<_> = found.items.iter().map(|item| item.title.as_str()).collect();
+        titles.sort_unstable();
+        assert_eq!(titles, ["1", "2"], "{:?}", found.errors);
+        assert_eq!(found.errors.len(), 1);
+        assert_eq!(found.errors[0].0, "indexer 3");
+        assert_eq!(srv.hit_count(), hits);
+    }
 }
 
 #[test]
@@ -868,7 +950,7 @@ async fn cancellation_mid_flight_drop_and_cross_origin_redirect_never_leak_permi
         OriginSchedulerConfig::default(),
         clock.clone(),
     ));
-    let origin = OriginKey::from_url_str("http://127.0.0.1:4242").unwrap();
+    let origin = RequestSlot::from_url_str("http://127.0.0.1:4242").unwrap();
 
     // 1. Hold permit, queue 2 waiters, cancel waiter 1 via cancel_notify, drop waiter 2 future!
     let p1 = scheduler
@@ -988,7 +1070,7 @@ async fn wait_queue_cap_and_bounded_origin_table_eviction() {
         clock.clone(),
     ));
 
-    let origin = OriginKey::from_url_str("http://127.0.0.1:5000").unwrap();
+    let origin = RequestSlot::from_url_str("http://127.0.0.1:5000").unwrap();
     let p = scheduler
         .acquire(&origin, None, Duration::from_secs(30), None, false)
         .await
@@ -1032,7 +1114,7 @@ async fn wait_queue_cap_and_bounded_origin_table_eviction() {
 
     for port in 6000u16..6010u16 {
         clock.advance(Duration::from_secs(3));
-        let o = OriginKey::from_url_str(&format!("http://127.0.0.1:{port}")).unwrap();
+        let o = RequestSlot::from_url_str(&format!("http://127.0.0.1:{port}")).unwrap();
         let guard = scheduler
             .acquire(&o, None, Duration::from_secs(10), None, false)
             .await
@@ -1139,7 +1221,7 @@ async fn nzb_fetch_handles_http_200_xml_quota_and_short_429_retry_and_same_origi
     assert_eq!(scheduler.active_permits_for(&srv_same.origin()), 0);
 
     // 4. Queue-wait timeout is measured independently of network timeout.
-    let origin_to = OriginKey::from_url_str("http://127.0.0.1:7777").unwrap();
+    let origin_to = RequestSlot::from_url_str("http://127.0.0.1:7777").unwrap();
     let hold = scheduler
         .acquire(&origin_to, None, Duration::from_secs(10), None, false)
         .await
@@ -1410,7 +1492,7 @@ async fn finish_rate_limited_publishes_cooldown_atomically_before_waking_waiters
         OriginSchedulerConfig::default(),
         clock.clone(),
     ));
-    let origin = OriginKey::from_url_str("http://127.0.0.1:4455").unwrap();
+    let origin = RequestSlot::from_url_str("http://127.0.0.1:4455").unwrap();
 
     // Acquire permit p1, then advance clock PAST min_start_interval (5s > 1s) so that if
     // permit release happened before cooldown publication, a woken waiter WOULD sneak through!
@@ -1532,7 +1614,7 @@ fn faster_requests_keep_zero_retry_after_cooldown() {
         OriginSchedulerConfig::default(),
         Arc::new(ManualRateLimitClock::new(1_700_000_000)),
     );
-    let origin = OriginKey::from_url_str("https://example.org").unwrap();
+    let origin = RequestSlot::from_url_str("https://example.org").unwrap();
     assert_eq!(DEFAULT_MIN_START_INTERVAL, Duration::from_secs(1));
     assert_eq!(
         scheduler.record_rate_limit(&origin, Some(Duration::ZERO)),

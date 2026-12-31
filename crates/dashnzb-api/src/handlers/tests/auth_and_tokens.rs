@@ -861,7 +861,7 @@ async fn test_rss_rate_below_recommended_minimum_warns_without_breaking_legacy()
 #[tokio::test]
 async fn test_p1_01_signed_search_download_links_stay_bound_to_indexer_version_while_queued() {
     use dashnzb_core::state::JobStatus;
-    use dashnzb_engine::origin_rate_limit::OriginKey;
+    use dashnzb_engine::origin_rate_limit::RequestSlot;
     use std::time::Duration;
 
     const SIGNED_SAME_SIG: &str = "SENTINEL_SIGNED_1";
@@ -971,7 +971,7 @@ async fn test_p1_01_signed_search_download_links_stay_bound_to_indexer_version_w
     )
     .await;
 
-    let wait_waiter = |origin: OriginKey| {
+    let wait_waiter = |origin: RequestSlot| {
         let sched = Arc::clone(&scheduler);
         async move {
             let deadline = dashnzb_test_support::Poll::within(Duration::from_secs(3));
@@ -981,7 +981,7 @@ async fn test_p1_01_signed_search_download_links_stay_bound_to_indexer_version_w
                 }
                 deadline.retry().await;
             }
-            panic!("timed out waiting for queued waiter on {origin}");
+            panic!("timed out waiting for queued waiter on {origin:?}");
         }
     };
 
@@ -1013,7 +1013,7 @@ async fn test_p1_01_signed_search_download_links_stay_bound_to_indexer_version_w
         .as_str()
         .unwrap()
         .to_string();
-    let idx_origin = OriginKey::from_url_str(&idx_base).unwrap();
+    let idx_origin = RequestSlot::from_url_str(&idx_base).unwrap();
     let held1 = scheduler
         .acquire(&idx_origin, None, Duration::from_secs(5), None, false)
         .await
@@ -1059,7 +1059,7 @@ async fn test_p1_01_signed_search_download_links_stay_bound_to_indexer_version_w
         .as_str()
         .unwrap()
         .to_string();
-    let cdn_origin = OriginKey::from_url_str(&cdn_base).unwrap();
+    let cdn_origin = RequestSlot::from_url_str(&cdn_base).unwrap();
     let held2 = scheduler
         .acquire(&cdn_origin, None, Duration::from_secs(5), None, false)
         .await

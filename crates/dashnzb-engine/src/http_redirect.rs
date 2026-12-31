@@ -1,5 +1,6 @@
 use crate::origin_rate_limit::{
     AuthScopeKey, OriginHttpScheduler, OriginKey, OriginPermitGuard, OriginSchedulerError,
+    RequestSlot,
 };
 use dashnzb_core::config::{redact_url_secrets, redact_urls_in_text};
 use dashnzb_core::error::{NzbError, Result};
@@ -607,7 +608,7 @@ where
 /// Execute an HTTP GET request with per-hop origin rate limiting, manual redirect validation,
 /// pinned `User-Agent`, disabled `Referer`, per-hop client selection, and RAII permit ownership.
 ///
-/// Acquires a permit for each hop's normalized origin before sending and explicitly releases the
+/// Acquires a permit for the [`RequestSlot`] of each hop before sending and explicitly releases the
 /// previous hop's permit before moving to the next redirect hop (preventing same-origin
 /// deadlocks and cross-origin permit leaks). Returns the final hop's permit inside
 /// [`GuardedHttpResponse`] so the caller keeps it alive across response body reads.
@@ -677,7 +678,7 @@ where
             Some(
                 sched
                     .acquire(
-                        &current_origin,
+                        &RequestSlot::new(current_origin.clone(), &current_url),
                         hop_auth_scope,
                         queue_timeout,
                         cancel,
@@ -1637,8 +1638,8 @@ mod tests {
             ..Default::default()
         });
         let hop1_url = format!("http://127.0.0.1:{}/start.nzb", hop1_srv.port);
-        let origin_a = OriginKey::from_url_str(&hop1_url).unwrap();
-        let origin_b = OriginKey::from_url_str(&target_url).unwrap();
+        let origin_a = RequestSlot::from_url_str(&hop1_url).unwrap();
+        let origin_b = RequestSlot::from_url_str(&target_url).unwrap();
 
         let check_calls = Arc::new(AtomicUsize::new(0));
         let check_calls_c = Arc::clone(&check_calls);
@@ -1704,7 +1705,7 @@ mod tests {
         })
         .await;
         let url = format!("http://127.0.0.1:{}/item.nzb", srv.port);
-        let origin = OriginKey::from_url_str(&url).unwrap();
+        let origin = RequestSlot::from_url_str(&url).unwrap();
         let scheduler = OriginHttpScheduler::new(OriginSchedulerConfig {
             max_concurrency_per_origin: 1,
             min_start_interval: Duration::ZERO,
@@ -1747,7 +1748,7 @@ mod tests {
         })
         .await;
         let url_500 = format!("http://127.0.0.1:{}/retry.nzb", srv_500.port);
-        let origin_500 = OriginKey::from_url_str(&url_500).unwrap();
+        let origin_500 = RequestSlot::from_url_str(&url_500).unwrap();
         let allow_b_check = Arc::clone(&allow_b);
         let started = dashnzb_test_support::Stopwatch::start();
 

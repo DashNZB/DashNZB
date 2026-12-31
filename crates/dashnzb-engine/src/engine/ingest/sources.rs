@@ -4,7 +4,7 @@ use crate::indexer::{
     search_with_progress, test_indexer_detailed_scheduled_with_check, IndexerQuotaCheckFactory,
     IndexerQuotaSkipped, IndexerSearchQuery, IndexerSearchQuotaDecision, IndexerTestResult,
 };
-use crate::origin_rate_limit::OriginKey;
+use crate::origin_rate_limit::RequestSlot;
 use crate::rss::{fetch_rss_feed_detailed_scheduled_tracked, ParsedRssEntry};
 use crate::watch::{WatchActiveClaimGuard, WatchClaimedRetry, WatchPersistence};
 use dashnzb_core::config::DEFAULT_INDEXER_API_LIMIT_WINDOW_HOURS;
@@ -789,14 +789,14 @@ impl NzbEngine {
         let mut seen_keys = HashSet::new();
 
         for uri in uris {
-            let matching_indexers: Vec<&IndexerConfig> = OriginKey::from_url_str(&uri)
-                .map(|uri_origin| {
+            let matching_indexers: Vec<&IndexerConfig> = RequestSlot::from_url_str(&uri)
+                .map(|slot| {
                     cfg.indexers
                         .iter()
                         .filter(|idx| {
                             !idx.id.is_empty()
                                 && idx.api_limit_count.is_some()
-                                && OriginKey::from_url_str(&idx.url).as_ref() == Some(&uri_origin)
+                                && RequestSlot::from_url_str(&idx.url).as_ref() == Some(&slot)
                         })
                         .collect()
                 })

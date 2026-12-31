@@ -1,5 +1,5 @@
 use super::*;
-use crate::origin_rate_limit::{OriginKey, OriginSchedulerConfig};
+use crate::origin_rate_limit::{OriginSchedulerConfig, RequestSlot};
 use dashnzb_core::config::ProxyConfig;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -43,7 +43,7 @@ async fn search_budget_returns_partial_fast_results_and_releases_slow_permits() 
     }));
 
     let slow_url = format!("http://127.0.0.1:{slow_port}/api");
-    let origin_b = OriginKey::from_url_str(&slow_url).unwrap();
+    let origin_b = RequestSlot::from_url_str(&slow_url).unwrap();
 
     let cfg = Config {
         search_enabled: true,

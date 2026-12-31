@@ -954,7 +954,7 @@ impl NzbEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::origin_rate_limit::{OriginKey, OriginSchedulerConfig};
+    use crate::origin_rate_limit::{OriginSchedulerConfig, RequestSlot};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
@@ -1177,7 +1177,7 @@ mod tests {
         }
     }
 
-    async fn wait_for_waiter(scheduler: &OriginHttpScheduler, origin: &OriginKey) {
+    async fn wait_for_waiter(scheduler: &OriginHttpScheduler, origin: &RequestSlot) {
         let deadline = dashnzb_test_support::Poll::within(Duration::from_secs(3));
         while !deadline.expired() {
             if scheduler.waiter_count_for(origin) >= 1 {
@@ -1186,7 +1186,7 @@ mod tests {
             deadline.retry().await;
         }
         panic!(
-            "timed out waiting for queued waiter on {origin} (active={}, waiters={})",
+            "timed out waiting for queued waiter on {origin:?} (active={}, waiters={})",
             scheduler.active_permits_for(origin),
             scheduler.waiter_count_for(origin)
         );
@@ -1241,7 +1241,7 @@ mod tests {
             })
             .expect("save initial indexer")
             .indexer;
-        let origin = OriginKey::from_url_str(&api_url).expect("origin");
+        let origin = RequestSlot::from_url_str(&api_url).expect("origin");
 
         // Case 1: Hold origin permit so queued fetch waits in OriginHttpScheduler, then mutate
         // indexer URL + API key before releasing the permit.
@@ -1389,7 +1389,7 @@ mod tests {
             })
             .expect("save search indexer")
             .indexer;
-        let origin = OriginKey::from_url_str(&api_url).expect("origin");
+        let origin = RequestSlot::from_url_str(&api_url).expect("origin");
 
         // 1. Queued search_indexers aborts cleanly when API key is rotated while waiting for permit.
         let held_permit = scheduler

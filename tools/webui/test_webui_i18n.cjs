@@ -1319,6 +1319,7 @@ test("Sonarr is connected after a preview of the changes", async () => {
   const { calls, type, click, check, form, out, getEl } = page;
   assert.match(getEl("config-content").innerHTML, /<h2>App Connections<\/h2>/);
   assert.match(form(), /id="arr-app-sonarr" aria-pressed="true"/);
+  assert.match(form(), /Let Sonarr download TV series with DashNZB/);
   assert.match(form(), /Address of Sonarr/);
   // The address of this page is the best guess for the address of DashNZB.
   assert.equal(getEl("arr-own").value, "http://nas.lan:6789/nzb");
@@ -1330,8 +1331,8 @@ test("Sonarr is connected after a preview of the changes", async () => {
   const login = { app: "sonarr", dashnzb_url: "http://nas.lan:6789/nzb", url: "http://nas.lan:8989", key: "arr-secret-key" };
   assert.deepEqual(calls[0], { mode: "arr_check", params: login });
   assert.match(out(), /These changes will be made:/);
-  assert.match(out(), /<li>Add the download client DashNZB with the category tv<\/li><li>Create the category tv in DashNZB<\/li>/);
-  assert.match(out(), /Sonarr can read the folder <code>\/data\/complete\/tv<\/code>/);
+  assert.match(out(), /<li>Add DashNZB to Sonarr as a download client with the category tv<\/li><li>Create the category tv in DashNZB<\/li>/);
+  assert.match(out(), /Sonarr can import finished downloads from <code>\/data\/complete\/tv<\/code>/);
   assert.match(out(), /id="arr-connect" >Connect Sonarr</);
   assert.doesNotMatch(out(), /path mapping|Other download clients|id="arr-local"/);
 
@@ -1363,8 +1364,8 @@ test("a path mapping is added only when it was shown, and other clients stay on 
   assert.match(out(), /id="arr-off-3"[^>]* checked/);
   assert.match(out(), /Turn off SAB &lt;old&gt;/);
   assert.doesNotMatch(out(), /id="arr-off-4"[^>]* checked/);
-  assert.match(out(), /Downloads not imported yet: 2/);
-  assert.match(out(), /Indexers that use only this client: Geek and Planet/);
+  assert.match(out(), /Downloads that will then not be imported: 2/);
+  assert.match(out(), /Indexers that will then not download: Geek and Planet/);
 
   tick("arr-off-4", true);
   tick("arr-off-3", false);
@@ -1544,9 +1545,10 @@ test("the indexers of Prowlarr are added together with the download client", asy
   assert.match(out(), /DashNZB already has an indexer with this name/);
   assert.doesNotMatch(out(), /id="arr-idx-7"/);
   assert.match(out(), /id="arr-client"[^>]* checked/);
-  assert.match(out(), /Add the download client DashNZB with the category prowlarr/);
+  assert.match(out(), /Download with DashNZB from the search page of Prowlarr/);
+  assert.match(out(), /Add DashNZB to Prowlarr as a download client with the category prowlarr/);
   assert.match(out(), /<li>Create the category prowlarr in DashNZB<\/li>/);
-  assert.match(out(), /A client that you turn off stays in Prowlarr\."/);
+  assert.match(out(), /Prowlarr can send downloads to any client that is turned on/);
   assert.doesNotMatch(out(), /These changes will be made|the folder/);
 
   tick("arr-idx-2", false);

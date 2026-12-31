@@ -6,9 +6,21 @@
   const { esc, uiField, uiCheck, textWithCode } = APP;
 
   const APPS = {
-    sonarr: { name: "Sonarr", address: "http://192.168.1.10:8989" },
-    radarr: { name: "Radarr", address: "http://192.168.1.10:7878" },
-    prowlarr: { name: "Prowlarr", address: "http://192.168.1.10:9696" },
+    sonarr: {
+      name: "Sonarr",
+      address: "http://192.168.1.10:8989",
+      purpose: () => I18N.t("Let Sonarr download TV series with DashNZB and import them when they finish"),
+    },
+    radarr: {
+      name: "Radarr",
+      address: "http://192.168.1.10:7878",
+      purpose: () => I18N.t("Let Radarr download movies with DashNZB and import them when they finish"),
+    },
+    prowlarr: {
+      name: "Prowlarr",
+      address: "http://192.168.1.10:9696",
+      purpose: () => I18N.t("Search the Usenet indexers of Prowlarr in DashNZB"),
+    },
   };
   const noLogins = () => Object.fromEntries(Object.keys(APPS).map((id) => [id, {}]));
 
@@ -59,17 +71,18 @@
   function mount(host) {
     if (place && place !== host) place.innerHTML = "";
     place = host;
-    const { name, address: example } = APPS[app];
+    const { name, address: example, purpose } = APPS[app];
     host.innerHTML = `<form id="arr-form" class="stack">
         <div class="segmented" role="group" aria-label="${esc(I18N.configLabel("arr"))}">
           ${Object.entries(APPS).map(([id, item]) => `<button type="button" class="seg-btn plain" id="arr-app-${id}" aria-pressed="${id === app}">${item.name}</button>`).join("")}
         </div>
+        <p class="muted">${esc(purpose())}</p>
         <div class="grid-2">
           ${uiField({ id: "arr-url", label: I18N.t("Address of {app}", { app: name }), example, required: true, trim: true, autocomplete: "off" })}
-          ${uiField({ id: "arr-key", type: "password", autocomplete: "new-password", label: I18N.t("API Key"), help: I18N.t("Shown in {app} under Settings, General", { app: name }), required: true })}
+          ${uiField({ id: "arr-key", type: "password", autocomplete: "new-password", label: I18N.t("API key of {app}", { app: name }), help: I18N.t("Shown in {app} under Settings, General", { app: name }), required: true })}
           ${uiField({ id: "arr-own", label: I18N.t("Address of {app}", { app: "DashNZB" }), help: I18N.t("The address at which {app} reaches DashNZB", { app: name }), required: true, trim: true, autocomplete: "off" })}
         </div>
-        <div class="row"><button type="submit" class="secondary" id="arr-check"></button></div>
+        <div class="row"><button type="submit" class="secondary" id="arr-check" title="${esc(I18N.t("Lists the changes without saving anything"))}"></button></div>
         <div id="arr-out" class="stack" tabindex="-1" aria-live="polite"></div>
       </form>`;
 
@@ -184,9 +197,10 @@
 
   function clientChange() {
     const { client: name, category, client_exists } = report;
+    const { name: program } = APPS[report.app];
     return client_exists
-      ? I18N.t("Update the download client {name}", { name })
-      : I18N.t("Add the download client {name} with the category {category}", { name, category });
+      ? I18N.t("Update the download client {name} in {app}", { name, app: program })
+      : I18N.t("Add {name} to {app} as a download client with the category {category}", { name, app: program, category });
   }
 
   function categoryChange() {
@@ -198,7 +212,7 @@
     const { connected, folder } = report;
     const items = [...(connected ? [] : [clientChange()]), ...categoryChange()].map(esc);
     if (folder.state === "elsewhere") {
-      items.push(textWithCode("Add the path mapping {remote} → {local}", { remote: folder.remote, local: folder.local }));
+      items.push(textWithCode("Add the path mapping {remote} → {local} to {app}, so that it finds the downloads", { remote: folder.remote, local: folder.local }, { app: APPS[report.app].name }));
     }
     return items.length ? `<div class="stack">
           <strong>${esc(I18N.t("These changes will be made:"))}</strong>
@@ -206,10 +220,10 @@
         </div>` : "";
   }
 
-  function renderGroup({ id, title, help, content, hidden = false }) {
+  function renderGroup({ id, title, help = "", content, hidden = false }) {
     if (!content) return "";
     return `<div class="arr-group" id="${id}" role="group" aria-labelledby="${id}-h" ${hidden ? "hidden" : ""}>
-        <div class="field-heading"><strong id="${id}-h">${esc(title)}</strong><button type="button" class="plain field-help" aria-label="${esc(`${I18N.t("Help")}: ${title}`)}" title="${esc(help)}"><span aria-hidden="true">i</span></button></div>
+        <div class="field-heading"><strong id="${id}-h">${esc(title)}</strong>${help ? `<button type="button" class="plain field-help" aria-label="${esc(`${I18N.t("Help")}: ${title}`)}" title="${esc(help)}"><span aria-hidden="true">i</span></button>` : ""}</div>
         ${content}
       </div>`;
   }
@@ -242,7 +256,7 @@
     }), renderGroup({
       id: "arr-add",
       title: I18N.t("Add indexers to DashNZB"),
-      help: I18N.t("DashNZB searches these indexers through {app}", { app: name }),
+      help: I18N.t("These indexers work only while {app} is running", { app: name }),
       content: rows(false),
     }));
     return parts.join("");
@@ -253,9 +267,8 @@
     return renderGroup({
       id: "arr-own-client",
       title: I18N.t("Download client"),
-      help: I18N.t("Prowlarr uses it for downloads that you start on its search page"),
       content: choosesClient()
-        ? renderChoice("arr-client", clientChange(), addClient, categoryChange())
+        ? renderChoice("arr-client", I18N.t("Download with DashNZB from the search page of {app}", { app: APPS[report.app].name }), addClient, [clientChange(), ...categoryChange()])
         : `<div class="banner warn"><span>${esc(I18N.message(report.client_problem))}</span></div>`,
     });
   }
@@ -264,15 +277,15 @@
     const warning = (html) => `<div class="banner warn"><span>${html}</span></div>`;
     switch (state) {
       case "readable":
-        return `<p class="muted">${textWithCode("{app} can read the folder {path}", { path }, { app: name })}</p>`;
+        return `<p class="muted">${textWithCode("{app} can import finished downloads from {path}", { path }, { app: name })}</p>`;
       case "wrong_mapping":
         return warning(textWithCode("{app} looks for {path} at {local} and does not find it there. Correct the path mapping in {app}.", { path, local }, { app: name }));
       case "closed":
         return warning(textWithCode("{app} is not allowed to read the downloads in {path}. Check the folder permissions.", { path }, { app: name }));
       case "unwritable":
-        return warning(textWithCode("DashNZB cannot write to the folder {path}", { path }));
+        return warning(textWithCode("DashNZB cannot write to the folder {path}. Check the folder permissions.", { path }));
       case "missing":
-        return `${warning(textWithCode("{app} cannot find the folder {path}", { path }, { app: name }))}
+        return `${warning(textWithCode("{app} cannot find the folder {path}, so it cannot import downloads", { path }, { app: name }))}
           <div class="grid-2">${uiField({
             id: "arr-local",
             label: I18N.t("Path of this folder in {app}", { app: name }),
@@ -288,16 +301,19 @@
   }
 
   function renderOthers(name, others) {
-    const help = report.indexers
-      ? I18N.t("{app} uses every download client that is turned on. A client that you turn off stays in {app}.", { app: name })
-      : I18N.t("{app} uses every download client that is turned on. A client that you turn off stays in {app}, but its remaining downloads are not imported.", { app: name });
     const rows = others.map(({ id, name: client, waiting, indexers }) => {
       const notes = [];
-      if (waiting) notes.push(I18N.t("Downloads not imported yet: {count}", { count: waiting }));
-      if (indexers.length) notes.push(I18N.t("Indexers that use only this client: {names}", { names: listNames(indexers) }));
+      if (waiting) notes.push(I18N.t("Downloads that will then not be imported: {count}", { count: waiting }));
+      if (indexers.length) notes.push(I18N.t("Indexers that will then not download: {names}", { names: listNames(indexers) }));
       return renderChoice(`arr-off-${id}`, I18N.t("Turn off {name}", { name: client }), turnOff.has(id), notes);
     });
-    return renderGroup({ id: "arr-others", title: I18N.t("Other download clients"), help, content: rows.join(""), hidden: !usesClient() });
+    return renderGroup({
+      id: "arr-others",
+      title: I18N.t("Other download clients in {app}", { app: name }),
+      help: I18N.t("{app} can send downloads to any client that is turned on", { app: name }),
+      content: rows.join(""),
+      hidden: !usesClient(),
+    });
   }
 
   async function check() {

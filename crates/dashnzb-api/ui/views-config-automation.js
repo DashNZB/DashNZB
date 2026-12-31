@@ -474,7 +474,7 @@
             .slice(-20)
             .reverse()
             .map(
-              (r) => `<tr><td data-label="${esc(I18N.t("Time"))}" class="mono">${esc(I18N.formatTimestamp(r.timestamp))}</td><td data-label="${esc(I18N.t("Channel"))}">${esc(r.channel)}</td><td data-label="${esc(I18N.t("Event"))}">${esc(eventLabel(r.event))}</td><td data-label="${esc(I18N.t("Result"))}"><span class="pill ${r.success ? "ok" : "danger"}">${r.success ? I18N.t("Delivered") : I18N.t("Failed")}</span></td><td data-label="${esc(I18N.t("Details"))}">${esc(r.error || r.title)}</td></tr>`
+              (r) => `<tr><td data-label="${esc(I18N.t("Time"))}" class="mono">${esc(I18N.formatTimestamp(r.timestamp))}</td><td data-label="${esc(I18N.t("Channel"))}">${esc(r.channel)}</td><td data-label="${esc(I18N.t("Event"))}">${esc(eventLabel(r.event))}</td><td data-label="${esc(I18N.t("Result"))}"><span class="pill ${r.success ? "ok" : "danger"}">${r.success ? I18N.t("Delivered") : I18N.t("Failed")}</span></td><td data-label="${esc(I18N.t("Details"))}">${esc(r.error ? I18N.message(r.error) : r.title)}</td></tr>`
             ),
         })}
       </div>
@@ -540,7 +540,7 @@
           const rec = r.data && r.data.record;
           out.innerHTML = r.ok
             ? `<div class="banner ok"><span>${esc(I18N.t("Test notification sent to “{name}”", { name: rec.channel }))} · ${esc(I18N.t("Configuration unchanged"))}</span></div>`
-            : `<div class="banner danger"><span>${esc(I18N.t("Test (draft) failed"))}: ${esc((rec && rec.error) || r.error)}</span></div>`;
+            : `<div class="banner danger"><span>${esc(I18N.t("Test (draft) failed"))}: ${esc(rec && rec.error ? I18N.message(rec.error) : r.error)}</span></div>`;
         },
       },
       {
@@ -548,7 +548,7 @@
         mode: "test_notification",
         params: (b) => ({ name: b.dataset.nTest, use_saved: "1" }),
         okMsg: (_r, b) => I18N.t("Test notification sent to “{name}”", { name: b.dataset.nTest }),
-        errMsg: (r) => `${I18N.t("Test failed")}: ${(r.data && r.data.record && r.data.record.error) || r.error}`,
+        errMsg: (r) => `${I18N.t("Test failed")}: ${r.data?.record?.error ? I18N.message(r.data.record.error) : r.error}`,
       },
       delBinding("[data-n-del]", "nDel", I18N.t("notification channel"), "del_notification"),
     ]);
@@ -926,7 +926,7 @@
         <h2>${esc(I18N.t("RSS Rule Preview"))}: ${esc(data.feed_name)} (${data.items.length})</h2>
         <span class="pill">${data.is_first_poll ? I18N.t("First check") : I18N.t("Subsequent check")}</span>
       </div>
-      ${(data.url_errors || []).length ? `<div class="banner warn"><span>${esc(I18N.t("URL error(s)"))}: ${data.url_errors.map(([u, e]) => `${esc(u)}: ${esc(e)}`).join(" | ")}</span></div>` : ""}
+      ${(data.url_errors || []).length ? `<div class="banner warn"><span>${esc(I18N.t("URL error(s)"))}: ${data.url_errors.map(([u, e]) => `${esc(u)}: ${esc(I18N.message(e))}`).join(" | ")}</span></div>` : ""}
       ${uiTable({
         headers: [I18N.t("Title"), I18N.t("Decision"), I18N.t("Rule #"), I18N.t("Size"), I18N.t("Effective Cat")],
         rows: data.items.map(

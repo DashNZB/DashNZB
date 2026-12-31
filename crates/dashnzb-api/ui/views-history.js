@@ -303,7 +303,7 @@
               let detailRow = "";
               if (expanded) {
                 const stages = (item.stage_log || [])
-                  .map(sl => `<li><strong>${esc(sl.name)}</strong><div>${(sl.actions || []).map(action => `<div>${esc(I18N.jobText(action))}</div>`).join("")}</div></li>`)
+                  .map(sl => `<li><strong>${esc(I18N.message(sl.name))}</strong><div>${(sl.actions || []).map(action => `<div>${esc(I18N.jobText(I18N.message(action)))}</div>`).join("")}</div></li>`)
                   .join("");
                 const slCache = st.scriptLogCache.get(item.nzo_id);
                 let scriptHtml = `<div class="muted">${esc(I18N.t("Loading script log..."))}</div>`;
@@ -382,7 +382,7 @@
                     ${isActive && item.postproc_progress ? `<div class="pp-readout" data-pp-id="${esc(item.nzo_id)}"></div>` : ""}
                     ${inlinePwHtml}
                   </td>
-                  <td data-label="${esc(I18N.t("metricStatus"))}"><span class="pill ${pillClass}">${esc(stageText)}</span>${item.archive ? ` <span class="pill">${esc(I18N.t("Archived"))}</span>` : ""}${isWaitingPP && ppPaused ? `<div class="muted">${esc(I18N.t("ppPausedReason"))}</div>` : ""}${isActive && item.action_line ? `<div class="muted">${esc(item.action_line)}</div>` : ""}</td>
+                  <td data-label="${esc(I18N.t("metricStatus"))}"><span class="pill ${pillClass}">${esc(stageText)}</span>${item.archive ? ` <span class="pill">${esc(I18N.t("Archived"))}</span>` : ""}${isWaitingPP && ppPaused ? `<div class="muted">${esc(I18N.t("ppPausedReason"))}</div>` : ""}${isActive && item.action_line ? `<div class="muted">${esc(I18N.message(item.action_line))}</div>` : ""}</td>
                   <td class="col-size" data-label="${esc(I18N.t("Size"))}">${esc(I18N.formatBytes(item.bytes))}</td>
                   <td data-label="${esc(I18N.t("Category"))}"${item.category && item.category !== "*" ? "" : ` class="cell-empty"`}>${item.category && item.category !== "*" ? esc(item.category) : `<span class="muted">—</span>`}</td>
                   <td data-label="${esc(I18N.t("Completion time"))}" class="col-hide-sm">${isActive ? `<span class="muted">—</span>` : esc(I18N.formatTimestamp(item.completed))}</td>

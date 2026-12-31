@@ -429,6 +429,7 @@ mod tests {
         }
         let reference: Catalog =
             serde_json::from_str(include_str!("../ui/locales/zh.json")).unwrap();
+        let server_messages = include_str!("../ui/i18n.js");
         for (lang, json) in [
             ("zh", include_str!("../ui/locales/zh.json")),
             ("zh-TW", include_str!("../ui/locales/zh-TW.json")),
@@ -478,7 +479,18 @@ mod tests {
             }
             for (key, value) in &catalog {
                 assert!(!value.trim().is_empty(), "{lang}: {key}");
-                assert_eq!(fields(key), fields(value), "{lang}: {key}");
+                // A server message may leave out a value that does not help the reader, such
+                // as a byte counter, but then every language leaves it out.
+                let entry = format!("    {},\n", serde_json::to_string(key).unwrap());
+                let expected = if server_messages.contains(&entry) {
+                    fields(&reference[key])
+                } else {
+                    fields(key)
+                };
+                assert_eq!(expected, fields(value), "{lang}: {key}");
+                for field in expected {
+                    assert!(key.contains(&format!("{{{field}}}")), "{lang}: {key}");
+                }
                 assert!(!value.contains(['<', '>']), "markup in {lang}: {key}");
             }
             for key in [

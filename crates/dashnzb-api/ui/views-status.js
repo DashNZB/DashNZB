@@ -1005,13 +1005,13 @@
             triggerEl: btn,
             actions: [
               { label: I18N.t("cancel"), className: "secondary" },
-              { label: I18N.t("Delete Folder"), className: "secondary danger", onClick: () => APP.postAction("orphan_action", { folder, action: "delete" }, { okMsg: (r) => r.data.result.message }) },
+              { label: I18N.t("Delete Folder"), className: "secondary danger", onClick: () => APP.postAction("orphan_action", { folder, action: "delete" }, { okMsg: (r) => I18N.message(r.data.result.message) }) },
             ],
           });
         } else {
           await APP.postAction("orphan_action", { folder, action: "add" }, {
-            okMsg: (r) => r.data.result.message,
-            errMsg: (r) => (r.data && r.data.result && r.data.result.message) || r.error,
+            okMsg: (r) => I18N.message(r.data.result.message),
+            errMsg: (r) => (r.data?.result?.message ? I18N.message(r.data.result.message) : r.error),
           });
         }
       });

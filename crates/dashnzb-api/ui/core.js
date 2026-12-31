@@ -1729,7 +1729,7 @@
               const results = (res.data && res.data.results) || [];
               const partial = results
                 .filter((r) => r.record_removed && r.files_requested && !r.files_deleted)
-                .map((r) => `${r.name || tr("Job")}: ${partialRecordLabel} (${r.file_error || "error"})`);
+                .map((r) => `${r.name || tr("Job")}: ${partialRecordLabel} (${displayError(r.file_error) || tr("Unknown failure")})`);
               const errMsg = partial.length ? partial.join(" | ") : res.error || defaultErrMsg;
               if (fb) fb.textContent = errMsg;
               showToast(errMsg, "danger", true);

@@ -655,7 +655,7 @@
     const quotaSkipped = Array.isArray(d.quota_skipped) ? d.quota_skipped : [];
     const enabledCount = Number(d.enabled_indexers || 0);
     const queriedCount = Math.max(0, enabledCount - quotaSkipped.length);
-    const errText = errors.map(([n, e]) => `${esc(n)}: ${esc(e)}`).join(" | ");
+    const errText = errors.map(([n, e]) => `${esc(n)}: ${esc(I18N.message(e))}`).join(" | ");
     const cacheAgeSecs = Number(d.cache_age_secs || 0);
     const cacheBadge = !queriedCount && !d.cached ? "" : d.cached
       ? `<span class="pill info" id="search-cached-hint" title="${esc(I18N.t("Served from cache ({secs}s ago)", { secs: cacheAgeSecs }))}">${esc(I18N.t("Cached ({secs}s ago)", { secs: cacheAgeSecs }))}</span>`

@@ -990,6 +990,10 @@ async fn problems_are_reported_before_anything_changes() {
             form("sonarr", &address, KEY, ""),
             "Enter the address of DashNZB",
         ),
+        (
+            form("sonarr", &address, KEY, "http://nzb.example.com"),
+            "Refusing to send API credentials over insecure HTTP to remote host 'nzb.example.com'; use HTTPS",
+        ),
         (form("sonarr", &address, KEY, closed), &refused),
         (form("sonarr", &address, KEY, &origin), &no_dashnzb),
     ] {

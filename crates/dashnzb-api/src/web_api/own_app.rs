@@ -54,12 +54,7 @@ impl OwnApp {
                 "Invalid address. Example: http://192.168.1.10:{default_port}"
             ))
         })?;
-        validate_credentialed_http_scheme(&address, true).map_err(|_| {
-            failure(format!(
-                "Refusing to send API credentials over insecure HTTP to remote host '{}'; use HTTPS",
-                address.host_str().unwrap_or_default()
-            ))
-        })?;
+        check_scheme(&address)?;
         let client =
             build_http_client_for_own_app(proxy, &address, REQUEST_TIMEOUT_SECS, trust_certificate)
                 .map_err(|e| failure(e.to_string()))?;
@@ -160,6 +155,16 @@ fn is_certificate_error(error: &reqwest::Error) -> bool {
         source = e.source();
     }
     false
+}
+
+/// API keys go to a remote host only over HTTPS.
+pub(super) fn check_scheme(address: &Url) -> Result<(), Failure> {
+    validate_credentialed_http_scheme(address, true).map_err(|_| {
+        failure(format!(
+            "Refusing to send API credentials over insecure HTTP to remote host '{}'; use HTTPS",
+            address.host_str().unwrap_or_default()
+        ))
+    })
 }
 
 /// The address with what people leave out filled in, and without what they copy too much.

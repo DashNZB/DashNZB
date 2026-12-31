@@ -6,7 +6,7 @@ mod indexers;
 mod remote;
 
 use super::helpers::parse_bool_param;
-use super::own_app::{failure, failure_message, parse_address, Failure};
+use super::own_app::{check_scheme, failure, failure_message, parse_address, Failure};
 use axum::http::StatusCode;
 use dashnzb_core::config::{scrub_secrets_in_text, CategoryConfig, Config};
 use dashnzb_core::error::NzbError;
@@ -367,17 +367,19 @@ fn ids(params: &HashMap<String, String>, name: &str) -> HashSet<i64> {
         .collect()
 }
 
-/// The address at which the program finds DashNZB.
+/// The address at which the program finds DashNZB. It sends the Admin API key there.
 fn own_address(cfg: &Config, raw: &str) -> Result<Url, Failure> {
     if raw.is_empty() {
         return Err(failure("Enter the address of DashNZB"));
     }
-    parse_address(raw, cfg.port).ok_or_else(|| {
+    let address = parse_address(raw, cfg.port).ok_or_else(|| {
         failure(format!(
             "Invalid address. Example: http://192.168.1.10:{}",
             cfg.port
         ))
-    })
+    })?;
+    check_scheme(&address)?;
+    Ok(address)
 }
 
 /// The settings for a new client, with those of the client it takes over from.

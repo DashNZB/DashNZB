@@ -82,8 +82,8 @@ A healthy instance returns `{"status":"ok","service":"dashnzb"}`.
 
 | Client | Connection | What to configure |
 | --- | --- | --- |
-| Sonarr or Radarr | [Config → Sonarr and Radarr](REFERENCE.md#sonarr-and-radarr) | Enter its address and API key. DashNZB adds itself as a download client. |
-| Prowlarr | SABnzbd download client | Set the DashNZB host, port and API key. The default port is `8080`. |
+| Sonarr or Radarr | [Config → Sonarr, Radarr and Prowlarr](REFERENCE.md#sonarr-radarr-and-prowlarr) | Enter its address and API key. DashNZB adds itself as a download client. |
+| Prowlarr | [Config → Sonarr, Radarr and Prowlarr](REFERENCE.md#sonarr-radarr-and-prowlarr) | Enter its address and API key. DashNZB adds the Usenet indexers of Prowlarr to its own search. |
 | NZBGet clients | [JSON-RPC](REFERENCE.md#nzbget-client-compatibility) | Use `/jsonrpc` and check the supported methods before switching. |
 | SABconnect++ | [Browser extension](REFERENCE.md#sabconnect) | Append `/sabconnect` to the server URL. |
 | Your own scripts | HTTP API | Send a [scoped key](REFERENCE.md#scoped-api-clients) in `X-Api-Key` to `/api?mode=queue&output=json`. |

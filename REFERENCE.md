@@ -295,12 +295,14 @@ Renewal starts after two thirds of the certificate lifetime. Failures trigger a 
 
 ## Client APIs
 
-### Sonarr and Radarr
+### Sonarr, Radarr and Prowlarr
 
-Open **Config → Sonarr and Radarr**, or the last step of the setup wizard. Enter
-the address and API key of the program, and the address at which it reaches
-DashNZB. **Check Connection** changes no settings and lists what connecting would
-change:
+Open **Config → Sonarr, Radarr and Prowlarr**, or the last step of the setup
+wizard. Enter the address and API key of the program, and the address at which it
+reaches DashNZB. **Check Connection** changes no settings and lists what
+connecting would change.
+
+For Sonarr and Radarr:
 
 - DashNZB becomes a download client with the Admin API key. It takes over the
   category, priority and tags of a SABnzbd or NZBGet client that is turned on.
@@ -314,6 +316,19 @@ To see whether the program can read the downloads, DashNZB creates an
 empty test folder among the finished downloads, looks for it through the program
 and removes it again. If the program cannot find it, enter the path that the folder
 has there. In a container, the folder also has to be mounted.
+
+For Prowlarr:
+
+- The Usenet indexers that you select are added to **Config → Indexers**. DashNZB
+  searches them through Prowlarr, with the API key of Prowlarr. Only indexers
+  that are turned on in Prowlarr and support search are offered.
+- DashNZB becomes a download client if you select it. Prowlarr only uses it for
+  downloads that you start on its search page.
+
+If the address or API key of Prowlarr changes, check again to update the
+indexers. Names, categories and limits that you set in DashNZB stay. Searches do
+not accept an untrusted certificate, so enter the `http://` address of Prowlarr
+in that case.
 
 Check again after changing folders, ports or API keys. Connecting requires
 `config_lock = false`. Plain HTTP works only for addresses on your own network.

@@ -14,10 +14,13 @@ change configuration or API behaviour; such changes are listed under
   follows each search so it can be reloaded, bookmarked or shared. Links take
   the Newznab parameters `t`, `cat`, `season`, `ep` and the ID fields.
 - Browsers can add DashNZB as a search engine through `/opensearch.xml`.
-- Config → Sonarr and Radarr, also in the setup wizard: enter the address and
-  API key of a running Sonarr or Radarr, and DashNZB adds itself as a download
-  client. It shows the changes first, checks that the program can read the
-  finished downloads and adds a path mapping if needed.
+- Config → Sonarr, Radarr and Prowlarr, also in the setup wizard: enter the
+  address and API key of a running Sonarr or Radarr, and DashNZB adds itself as
+  a download client. It shows the changes first, checks that the program can
+  read the finished downloads and adds a path mapping if needed.
+- The same page adds the Usenet indexers of a running Prowlarr to DashNZB, so
+  that its search covers them, and can make DashNZB a download client of
+  Prowlarr.
 
 ### Changed
 
@@ -27,6 +30,8 @@ change configuration or API behaviour; such changes are listed under
 
 ### Fixed
 
+- Indexers behind Prowlarr no longer wait for each other during a search, and one
+  that has reached its request limit no longer stops the rest.
 - Unpacking RAR5 archives that contain large program files (over 16 MiB) no
   longer fails with a checksum error.
 

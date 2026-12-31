@@ -5,13 +5,9 @@
 
 [data-ui="aurora"] {
   --font-ui: "Inter Variable", Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
-  --font-size: 13.5px;
-  --title-size: 1.02rem;
   --title-weight: 600;
   --title-tracking: -0.012em;
-  --subtitle-size: 0.9rem;
   --subtitle-color: var(--text-strong);
-  --label-size: 0.74rem;
 
   --bg: #fbfbfc;
   --surface: #ffffff;
@@ -137,9 +133,6 @@
 }
 [data-ui="aurora"] .nav-tab.active .nav-ico {
   color: var(--accent-text);
-}
-[data-ui="aurora"] .card h2 {
-  font-size: 0.98rem;
 }
 [data-ui="aurora"] .metric {
   box-shadow: 0 1px 1px rgba(16, 16, 32, 0.03);

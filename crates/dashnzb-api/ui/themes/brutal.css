@@ -9,13 +9,11 @@
   --font-ui: "Space Grotesk", "Archivo", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-display: "Archivo Black", "Space Grotesk", "Arial Black", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-mono: "Space Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --font-size: 14px;
-  --title-size: 1.35rem;
+  --title-size: 1.25rem;
   --title-weight: 900;
   --title-tracking: -0.01em;
   --subtitle-size: 1rem;
   --subtitle-color: var(--text-strong);
-  --label-size: 0.72rem;
   --label-weight: 800;
   --label-transform: uppercase;
   --label-tracking: 0.04em;
@@ -143,7 +141,6 @@
   --badge-active-text: #000000;
   --input-focus: 3px 3px 0 var(--ink);
   --field-label-weight: 800;
-  --field-label-size: 0.74rem;
   --field-label-tracking: 0.03em;
   --table-radius: 8px;
   --tp-card-shadow: 2px 2px 0 var(--ink);

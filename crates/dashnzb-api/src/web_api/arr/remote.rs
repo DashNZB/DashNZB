@@ -1,4 +1,4 @@
-//! The API of Sonarr and Radarr, which is the same but for a few names.
+//! The API of Sonarr, Radarr and Prowlarr, which is the same but for a few names.
 
 use super::super::helpers::parse_bool_param;
 use super::super::own_app::{failure, failure_message, Failure, OwnApp};
@@ -18,6 +18,7 @@ const MAX_LIST_BYTES: usize = 16 * 1024 * 1024;
 enum App {
     Sonarr,
     Radarr,
+    Prowlarr,
 }
 
 impl App {
@@ -25,6 +26,7 @@ impl App {
         match self {
             Self::Sonarr => "Sonarr",
             Self::Radarr => "Radarr",
+            Self::Prowlarr => "Prowlarr",
         }
     }
 
@@ -32,6 +34,14 @@ impl App {
         match self {
             Self::Sonarr => 8989,
             Self::Radarr => 7878,
+            Self::Prowlarr => 9696,
+        }
+    }
+
+    fn endpoint(self) -> &'static str {
+        match self {
+            Self::Sonarr | Self::Radarr => "api/v3",
+            Self::Prowlarr => "api/v1",
         }
     }
 
@@ -40,6 +50,7 @@ impl App {
         match self {
             Self::Sonarr => "/sonarr",
             Self::Radarr => "/radarr",
+            Self::Prowlarr => "/prowlarr",
         }
     }
 }
@@ -67,7 +78,8 @@ impl Arr {
         let app = match param(params, "app") {
             "sonarr" => App::Sonarr,
             "radarr" => App::Radarr,
-            _ => return Err(failure("Choose Sonarr or Radarr")),
+            "prowlarr" => App::Prowlarr,
+            _ => return Err(failure("Choose Sonarr, Radarr or Prowlarr")),
         };
         let trust = parse_bool_param(params.get("trust_certificate"), false);
         let at = |app: App, address: &str| {
@@ -78,7 +90,7 @@ impl Arr {
         if key.is_empty() {
             return Err(failure(format!("Enter the API key of {}", app.name())));
         }
-        let mut candidates = VecDeque::from(http.endpoints("api/v3", Some(app.usual_base())));
+        let mut candidates = VecDeque::from(http.endpoints(app.endpoint(), Some(app.usual_base())));
         let mut arr = Self {
             app,
             http,
@@ -97,6 +109,7 @@ impl Arr {
             let found = match status["appName"].as_str() {
                 Some("Sonarr") => Some(App::Sonarr),
                 Some("Radarr") => Some(App::Radarr),
+                Some("Prowlarr") => Some(App::Prowlarr),
                 _ => None,
             };
             if let Some(found) = found.filter(|_| answer.status.is_success()) {
@@ -129,6 +142,7 @@ impl Arr {
         match self.app {
             App::Sonarr => "sonarr",
             App::Radarr => "radarr",
+            App::Prowlarr => "prowlarr",
         }
     }
 
@@ -140,11 +154,17 @@ impl Arr {
         &self.key
     }
 
+    /// Whether it imports finished downloads. Prowlarr only starts them.
+    pub(super) fn imports(&self) -> bool {
+        !matches!(self.app, App::Prowlarr)
+    }
+
     /// The field of a download client with the category.
     pub(super) fn category_field(&self) -> &'static str {
         match self.app {
             App::Sonarr => "tvCategory",
             App::Radarr => "movieCategory",
+            App::Prowlarr => "category",
         }
     }
 
@@ -152,14 +172,16 @@ impl Arr {
         match self.app {
             App::Sonarr => "tv",
             App::Radarr => "movies",
+            App::Prowlarr => "prowlarr",
         }
     }
 
-    /// The fields of a download client with the priorities of new and old releases.
-    pub(super) fn priority_fields(&self) -> [&'static str; 2] {
+    /// The fields of a download client with the priorities of its downloads.
+    pub(super) fn priority_fields(&self) -> &'static [&'static str] {
         match self.app {
-            App::Sonarr => ["recentTvPriority", "olderTvPriority"],
-            App::Radarr => ["recentMoviePriority", "olderMoviePriority"],
+            App::Sonarr => &["recentTvPriority", "olderTvPriority"],
+            App::Radarr => &["recentMoviePriority", "olderMoviePriority"],
+            App::Prowlarr => &["priority"],
         }
     }
 

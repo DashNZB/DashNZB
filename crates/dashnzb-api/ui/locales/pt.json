@@ -1787,7 +1787,7 @@
   "Turn off {name}": "Desativar {name}",
   "Downloads not imported yet: {count}": "Downloads ainda não importados: {count}",
   "Indexers that use only this client: {names}": "Indexadores que usam apenas este cliente: {names}",
-  "Choose Sonarr or Radarr": "Escolha Sonarr ou Radarr",
+  "Choose Sonarr, Radarr or Prowlarr": "Escolha Sonarr, Radarr ou Prowlarr",
   "Create the Admin API key of DashNZB first": "Crie primeiro a chave de API de administrador do DashNZB",
   "{app} cannot reach DashNZB at {address}": "O {app} não consegue acessar o DashNZB em {address}",
   "{app} did not accept DashNZB: {reason}": "O {app} não aceitou o DashNZB: {reason}",

@@ -1,4 +1,4 @@
-//! Adds DashNZB to a running Sonarr or Radarr as its download client.
+//! Adds DashNZB to a running Sonarr, Radarr or Prowlarr as its download client.
 
 mod folder;
 mod remote;
@@ -40,11 +40,15 @@ impl Plan {
         if cfg.api_key.is_empty() {
             return Err(failure("Create the Admin API key of DashNZB first"));
         }
-        let (clients, queue, indexers) = tokio::try_join!(
-            arr.list("downloadclient"),
-            arr.list("queue/details"),
-            arr.list("indexer"),
-        )?;
+        let queue = async {
+            if arr.imports() {
+                arr.list("queue/details").await
+            } else {
+                Ok(Vec::new())
+            }
+        };
+        let (clients, queue, indexers) =
+            tokio::try_join!(arr.list("downloadclient"), queue, arr.list("indexer"),)?;
 
         let saved = clients
             .iter()
@@ -174,8 +178,11 @@ impl Plan {
             .collect()
     }
 
-    /// Whether the program can read the downloads of the category.
-    async fn folder(&self, cfg: &Config, local: &str) -> Result<Folder, Failure> {
+    /// Whether the program can read the downloads of the category, if it imports them.
+    async fn folder(&self, cfg: &Config, local: &str) -> Result<Option<Folder>, Failure> {
+        if !self.arr.imports() {
+            return Ok(None);
+        }
         let saved = cfg.categories.iter().find(|c| c.name == self.category);
         let dir = saved.map_or_else(|| sanitize_dir_name(&self.category), |c| c.dir.clone());
         let (path, _) = resolve_category_dir(&cfg.complete_dir, &dir);
@@ -198,9 +205,10 @@ impl Plan {
             hints,
         )
         .await
+        .map(Some)
     }
 
-    fn report(&self, folder: &Folder) -> Value {
+    fn report(&self, folder: Option<&Folder>) -> Value {
         let others: Vec<Value> = self
             .others
             .iter()
@@ -221,7 +229,7 @@ impl Plan {
             "client_exists": self.client["id"].as_i64().is_some_and(|id| id > 0),
             "category": self.category,
             "category_exists": self.category_exists,
-            "folder": folder.report(),
+            "folder": folder.map(Folder::report),
             "others": others,
         })
     }
@@ -230,21 +238,23 @@ impl Plan {
         &self,
         engine: &NzbEngine,
         cfg: &Config,
-        folder: &Folder,
+        folder: Option<&Folder>,
         params: &HashMap<String, String>,
     ) -> Result<(), Failure> {
         if !self.category_exists {
             create_category(engine, &self.category)?;
         }
-        folder.create().await;
-        if parse_bool_param(params.get("add_mapping"), false) {
-            folder.add_mapping(&self.arr).await.map_err(|refusal| {
-                failure(format!(
-                    "{} did not accept the path mapping: {}",
-                    self.arr.name(),
-                    self.scrub(cfg, &refusal.reason)
-                ))
-            })?;
+        if let Some(folder) = folder {
+            folder.create().await;
+            if parse_bool_param(params.get("add_mapping"), false) {
+                folder.add_mapping(&self.arr).await.map_err(|refusal| {
+                    failure(format!(
+                        "{} did not accept the path mapping: {}",
+                        self.arr.name(),
+                        self.scrub(cfg, &refusal.reason)
+                    ))
+                })?;
+            }
         }
         if !self.connected {
             let saved = match self.client["id"].as_i64().filter(|id| *id > 0) {
@@ -292,7 +302,7 @@ pub(super) async fn handle_arr_check(
     params: &HashMap<String, String>,
 ) -> (StatusCode, Value) {
     match check(&engine.config_snapshot(), params).await {
-        Ok((plan, folder)) => (StatusCode::OK, plan.report(&folder)),
+        Ok((plan, folder)) => (StatusCode::OK, plan.report(folder.as_ref())),
         Err(failure) => failure,
     }
 }
@@ -304,7 +314,7 @@ pub(super) async fn handle_arr_connect(
 ) -> (StatusCode, Value) {
     let cfg = engine.config_snapshot();
     let applied = match check(&cfg, params).await {
-        Ok((plan, folder)) => plan.apply(engine, &cfg, &folder, params).await,
+        Ok((plan, folder)) => plan.apply(engine, &cfg, folder.as_ref(), params).await,
         Err(failure) => Err(failure),
     };
     match applied {
@@ -313,7 +323,10 @@ pub(super) async fn handle_arr_connect(
     }
 }
 
-async fn check(cfg: &Config, params: &HashMap<String, String>) -> Result<(Plan, Folder), Failure> {
+async fn check(
+    cfg: &Config,
+    params: &HashMap<String, String>,
+) -> Result<(Plan, Option<Folder>), Failure> {
     let plan = Plan::make(cfg, params).await?;
     let folder = plan.folder(cfg, param(params, "local_path")).await?;
     Ok((plan, folder))

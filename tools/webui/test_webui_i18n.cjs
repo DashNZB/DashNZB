@@ -3980,7 +3980,7 @@ const SERVER_MESSAGES = [
   "Could not extract movie/TV/date metadata from sample name",
   "No enabled sorting rule matched the category and media type",
   "Choose SABnzbd or NZBGet",
-  "Choose Sonarr or Radarr",
+  "Choose Sonarr, Radarr or Prowlarr",
   "Create the Admin API key of DashNZB first",
   "This is the NZB key of SABnzbd. Enter the API key instead",
   "SABnzbd refuses this host name. Enter its IP address instead",

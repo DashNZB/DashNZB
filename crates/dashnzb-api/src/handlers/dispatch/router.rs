@@ -265,7 +265,7 @@ pub(super) async fn dispatch_api(
             } else if mode.starts_with("migrate_") {
                 "Migration endpoints require HTTP POST"
             } else if mode.starts_with("arr_") {
-                "Connecting Sonarr or Radarr requires HTTP POST"
+                "Connecting Sonarr, Radarr or Prowlarr requires HTTP POST"
             } else {
                 "HTTPS settings require HTTP POST"
             },

@@ -1,4 +1,4 @@
-//! Connecting Sonarr and Radarr, played by a loopback server that calls DashNZB as they do.
+//! Connecting Sonarr, Radarr and Prowlarr, played by a loopback server that calls DashNZB as they do.
 
 use super::super::*;
 use axum::body::Bytes;
@@ -67,6 +67,7 @@ impl Fake {
     fn category_field(&self) -> &'static str {
         match self.0.lock().app {
             "Radarr" => "movieCategory",
+            "Prowlarr" => "category",
             _ => "tvCategory",
         }
     }
@@ -169,7 +170,11 @@ async fn serve(
         let target = [(axum::http::header::LOCATION, format!("{base}{uri}"))];
         return (StatusCode::TEMPORARY_REDIRECT, target).into_response();
     };
-    let Some(path) = path.strip_prefix("/api/v3/") else {
+    let api = match app {
+        "Prowlarr" => "/api/v1/",
+        _ => "/api/v3/",
+    };
+    let Some(path) = path.strip_prefix(api) else {
         return "<!doctype html><title>Page of the program</title>".into_response();
     };
     if headers.get("x-api-key").is_none_or(|key| key != KEY) {
@@ -196,8 +201,9 @@ async fn serve(
                 client(0, "Nzbget", "", "", 1),
                 client(0, "Sabnzbd", "", template_category(app), 1),
             ]),
-            "queue/details" => arr.queue.clone().into(),
             "indexer" => arr.indexers.clone().into(),
+            _ if app == "Prowlarr" => return StatusCode::NOT_FOUND.into_response(),
+            "queue/details" => arr.queue.clone().into(),
             "remotepathmapping" => arr.mappings.clone().into(),
             "rootfolder" => json!([{"id": 1, "path": "/library/tv", "accessible": true}]),
             _ => return StatusCode::NOT_FOUND.into_response(),
@@ -259,6 +265,7 @@ fn refuse(property: &str, message: &str) -> Response {
 fn template_category(app: &str) -> &'static str {
     match app {
         "Radarr" => "movies",
+        "Prowlarr" => "prowlarr",
         _ => "tv",
     }
 }
@@ -282,8 +289,10 @@ fn client(id: u32, implementation: &str, name: &str, category: &str, priority: u
             {"name": "password"},
             {"name": "tvCategory", "value": category},
             {"name": "movieCategory", "value": category},
+            {"name": "category", "value": category},
             {"name": "recentTvPriority", "value": -100},
             {"name": "olderTvPriority", "value": -100},
+            {"name": "priority", "value": -100},
         ],
         "implementation": implementation,
         "configContract": format!("{implementation}Settings"),
@@ -500,6 +509,58 @@ async fn an_existing_entry_is_updated() {
     assert_eq!(value(&fake.client("dashnzb"), "apiKey"), "other-api-key");
 }
 
+#[tokio::test]
+async fn prowlarr_only_starts_downloads() {
+    let api = TestApiHarness::new(false).await;
+    let mut old = client(7, "Sabnzbd", "SABnzbd", "manual", 3);
+    set(&mut old, "priority", json!(1));
+    let (fake, address) = Fake::start("Prowlarr", vec![old]).await;
+    fake.0.lock().base = "/prowlarr";
+    let downloads = api.engine.config_snapshot().complete_dir;
+    let own = api.host_port();
+    let form = [
+        ("app", "prowlarr"),
+        ("url", address.as_str()),
+        ("key", KEY),
+        ("dashnzb_url", own.as_str()),
+        ("turn_off", "7"),
+    ];
+    let preview = done(&api, "arr_check", &form).await;
+    assert_eq!(
+        preview,
+        json!({
+            "status": true,
+            "app": "prowlarr",
+            "connected": false,
+            "client": "DashNZB",
+            "client_exists": false,
+            "category": "manual",
+            "category_exists": false,
+            "folder": null,
+            "others": [{"id": 7, "name": "SABnzbd", "waiting": 0, "indexers": []}],
+        })
+    );
+    assert_eq!(fake.changes(), [""; 0]);
+
+    let result = done(&api, "arr_connect", &form).await;
+    assert_eq!(result["connected"], true);
+    assert_eq!(result["others"], json!([]));
+    assert_eq!(
+        fake.changes(),
+        ["POST downloadclient", "PUT downloadclient/7"]
+    );
+    let added = fake.client("DashNZB");
+    assert_eq!(added["priority"], 3);
+    assert_eq!(value(&added, "category"), "manual");
+    assert_eq!(value(&added, "priority"), 1);
+    assert_eq!(
+        categories(&api)[1],
+        ("manual".to_owned(), "manual".to_owned())
+    );
+    // Its folder appears with the first download.
+    assert_eq!(names(&downloads), [""; 0]);
+}
+
 /// What is in a folder.
 fn names(dir: &Path) -> Vec<String> {
     let entries = dir.read_dir().unwrap();
@@ -635,7 +696,10 @@ async fn problems_are_reported_before_anything_changes() {
     let no_dashnzb = format!("Sonarr cannot reach DashNZB at {origin}");
     let page = format!("{origin}/settings/general");
     for (form, expected) in [
-        (form("", &address, KEY, &own), "Choose Sonarr or Radarr"),
+        (
+            form("", &address, KEY, &own),
+            "Choose Sonarr, Radarr or Prowlarr",
+        ),
         (form("sonarr", "", KEY, &own), "Enter the address of Sonarr"),
         (
             form("radarr", "ftp://nas", KEY, &own),

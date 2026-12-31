@@ -296,10 +296,10 @@ fn below<'a>(base: &str, path: &'a str) -> Option<Vec<&'a str>> {
 /// The folder that this one is in, unless that is the top of the system.
 fn parent(path: &str) -> Option<String> {
     let path = as_directory(path);
-    let separator = path.chars().last()?;
-    let end = path[..path.len() - 1].rfind(separator)?;
+    let windows = is_windows(&path);
+    let end = path[..path.len() - 1].rfind(|c| c == '/' || (windows && c == '\\'))?;
     let parent = &path[..=end];
-    (split(parent).len() > usize::from(is_windows(&path))).then(|| parent.to_owned())
+    (split(parent).len() > usize::from(windows)).then(|| parent.to_owned())
 }
 
 /// The folder and all that it is in, except the top of the system.
@@ -323,6 +323,7 @@ mod tests {
         assert_eq!(join(r"\\nas\data\", &["tv"]), r"\\nas\data\tv\");
         assert_eq!(parents("/a/b/c"), ["/a/b/c/", "/a/b/", "/a/"]);
         assert_eq!(parents(r"D:\a\b"), [r"D:\a\b\", r"D:\a\"]);
+        assert_eq!(parents("D:/a/b/"), [r"D:/a/b\", "D:/a/"]);
         assert_eq!(parents("a/b"), [""; 0]);
 
         assert_eq!(below("/data/", "/data/tv/"), Some(vec!["tv"]));

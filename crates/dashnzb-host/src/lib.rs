@@ -8,7 +8,7 @@ mod tray;
 pub use instance_lock::{InstanceLock, INSTANCE_LOCK_FILENAME};
 pub use tray::https_ui_url;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use dashnzb_api::{spawn_http_server_with_state, ApiState};
 use dashnzb_core::config::Config;
 use dashnzb_engine::engine::NzbEngine;
@@ -218,7 +218,9 @@ pub async fn serve(
 
         let api = ApiState::with_start_time(engine.clone(), started_at);
         let (http_addr, server_handle, listener_guard) = if opts.http {
-            let (addr, handle) = spawn_http_server_with_state(api.clone(), &bind_addr).await?;
+            let (addr, handle) = spawn_http_server_with_state(api.clone(), &bind_addr)
+                .await
+                .with_context(|| format!("Cannot listen on {bind_addr}"))?;
             engine.record_bound_listener(addr);
             let guard = RuntimeListenerGuard::publish(&opts.data_dir, addr);
             tracing::info!("DashNZB listening on http://{}", addr);

@@ -32,6 +32,7 @@ change configuration or API behaviour; such changes are listed under
 
 - Listening on `::` accepts IPv4 connections on every system, and devices in the
   local network that connect this way no longer count as external.
+- If DashNZB cannot listen on its address, the error now names that address.
 - Indexers behind Prowlarr no longer wait for each other during a search, and one
   that has reached its request limit no longer stops the rest.
 - Unpacking RAR5 archives that contain large program files (over 16 MiB) no

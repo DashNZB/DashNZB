@@ -867,16 +867,7 @@
       url = `${API}?${qs.toString()}`;
     }
 
-    let resp;
-    try {
-      resp = await fetch(url, {
-        method,
-        headers,
-        body: fetchBody,
-        credentials: "same-origin",
-        signal: tok ? tok.signal : undefined,
-      });
-    } catch (err) {
+    const failed = (err) => {
       if (err && err.name === "AbortError") {
         return { aborted: true, stale: true, ok: false, httpStatus: 0, error: tr("Aborted") };
       }
@@ -887,6 +878,18 @@
         stale: idSeq !== state.identitySeq,
         error: tr("Cannot reach DashNZB. Check that it is running and try again."),
       };
+    };
+    let resp;
+    try {
+      resp = await fetch(url, {
+        method,
+        headers,
+        body: fetchBody,
+        credentials: "same-origin",
+        signal: tok ? tok.signal : undefined,
+      });
+    } catch (err) {
+      return failed(err);
     }
 
     if (idSeq !== state.identitySeq || isTokenStale(tok)) {
@@ -912,7 +915,12 @@
       }
     }
     let data = null;
-    const text = await resp.text();
+    let text;
+    try {
+      text = await resp.text();
+    } catch (err) {
+      return failed(err);
+    }
     if (idSeq !== state.identitySeq || isTokenStale(tok)) {
       return { stale: true, ok: false, httpStatus: resp.status, error: tr("Stale response ignored") };
     }

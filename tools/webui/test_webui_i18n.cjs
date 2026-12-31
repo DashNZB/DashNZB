@@ -4003,6 +4003,15 @@ test("API errors reach the user translated and keep the server's error code for 
   res = await app.apiRequest("queue");
   assert.ok(res.networkError);
   assert.equal(res.error, catalogs.zh["Cannot reach DashNZB. Check that it is running and try again."]);
+  // The connection can also break, or a newer request take over, after the status has arrived.
+  const broken = (error) => () => ({ ok: true, status: 200, text: async () => { throw error; } });
+  reply = broken(new TypeError("terminated"));
+  res = await app.apiRequest("queue");
+  assert.ok(res.networkError && !res.ok);
+  assert.equal(res.error, catalogs.zh["Cannot reach DashNZB. Check that it is running and try again."]);
+  reply = broken(Object.assign(new Error("aborted"), { name: "AbortError" }));
+  res = await app.apiRequest("queue");
+  assert.ok(res.aborted && res.stale && !res.ok);
 });
 
 test("task failure summaries localize PAR2 counts and escape unrecognized diagnostics", () => {

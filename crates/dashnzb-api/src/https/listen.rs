@@ -88,9 +88,10 @@ mod tests {
 
     #[tokio::test]
     async fn all_addresses_accepts_ipv4_clients() {
-        let Ok(listener) = bind("[::]:0".parse().unwrap()).await else {
+        if std::net::TcpListener::bind((Ipv6Addr::LOCALHOST, 0)).is_err() {
             return; // No IPv6 on this computer.
-        };
+        }
+        let listener = bind("[::]:0".parse().unwrap()).await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let client = tokio::net::TcpStream::connect(("127.0.0.1", port))
             .await

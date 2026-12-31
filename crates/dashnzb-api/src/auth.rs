@@ -127,8 +127,9 @@ pub fn resolve_client_access(
     peer_addr: Option<SocketAddr>,
     headers: &HeaderMap,
 ) -> ClientAccess {
+    // A listener for all addresses reports IPv4 clients as `::ffff:192.168.1.5`.
     let peer_ip = peer_addr
-        .map(|s| s.ip())
+        .map(|s| s.ip().to_canonical())
         .unwrap_or_else(|| IpAddr::from([127, 0, 0, 1]));
 
     let trusted_proxy = is_trusted_proxy(peer_ip, &cfg.xff_trusted_hosts);
@@ -1053,6 +1054,10 @@ mod tests {
         let peer = Some("192.168.1.20:12345".parse().unwrap());
         let mut headers = HeaderMap::new();
         assert!(resolve_client_access(&cfg, peer, &headers).is_local);
+        let mapped = Some("[::ffff:192.168.1.20]:12345".parse().unwrap());
+        assert!(resolve_client_access(&cfg, mapped, &headers).is_local);
+        let mapped = Some("[::ffff:198.51.100.7]:12345".parse().unwrap());
+        assert!(!resolve_client_access(&cfg, mapped, &headers).is_local);
         cfg.local_ranges = vec!["10.20.0.0/16".into(), "2001:db8::4".into()];
         assert!(!resolve_client_access(&cfg, peer, &headers).is_local);
         assert!(is_local_client("::1".parse().unwrap(), &cfg.local_ranges));

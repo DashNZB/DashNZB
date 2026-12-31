@@ -304,6 +304,8 @@ pub async fn spawn_http_server_with_state(
                 .map_err(|_| std::io::Error::other("Invalid port"))?,
         )
         .await?
+    } else if let Ok(addr) = bind_addr.parse() {
+        vec![https::listen::bind(addr).await?]
     } else {
         vec![TcpListener::bind(bind_addr).await?]
     };

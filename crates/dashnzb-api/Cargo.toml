@@ -17,6 +17,7 @@ rustls-pemfile.workspace = true
 tokio-rustls.workspace = true
 x509-parser = "0.18"
 reqwest.workspace = true
+socket2 = "0.6"
 axum.workspace = true
 futures.workspace = true
 jiff.workspace = true

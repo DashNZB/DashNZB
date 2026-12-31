@@ -1,6 +1,7 @@
 //! HTTPS uses a separate port. The plaintext listener never serves the application.
 mod acme;
 mod dns;
+pub(crate) mod listen;
 mod settings;
 pub(crate) use settings::handle;
 
@@ -234,7 +235,7 @@ pub(super) async fn start(
     let mut tls = if http.len() == 2 {
         crate::bind_loopbacks(c.port).await?
     } else {
-        vec![TcpListener::bind(SocketAddr::new(addr.ip(), c.port)).await?]
+        vec![listen::bind(SocketAddr::new(addr.ip(), c.port)).await?]
     };
     let primary = tls.remove(0);
     let secondary = tls.pop();

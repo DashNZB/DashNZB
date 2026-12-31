@@ -227,6 +227,24 @@ Use `proxy_name=global`, `direct` or a saved name in `set_server` and
 `test_server`. Configuration responses list names only. Store the configuration
 file securely because proxy URLs may contain credentials.
 
+### Listen address
+
+**Config → General → Listen address** decides which devices can open DashNZB:
+
+- **This computer only** is the default. No other device can connect.
+- **All addresses** or **All IPv4 addresses** lets phones and other computers
+  connect. **External Access** on the same page limits what devices outside
+  your local network may do.
+- A single address of this computer accepts connections on that address only.
+  If it can change, for example through DHCP, choose all addresses.
+
+A change takes effect after a restart. With Docker, publish the port to the
+devices that need it and leave the listen address alone. A host name can be set
+as `host` in `dashnzb.toml` or with `--host`.
+
+If you can no longer reach DashNZB after a change, correct `host` in
+`dashnzb.toml` on its computer and start it again.
+
 ### Embedding the WebUI
 
 Local administrators can configure embedding under **Config → General**.

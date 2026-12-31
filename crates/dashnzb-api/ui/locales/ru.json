@@ -1992,5 +1992,9 @@
   "No enabled sorting rules configured": "Нет включённых правил сортировки",
   "Could not extract movie/TV/date metadata from sample name": "В примере имени не распознаны фильм, сериал или дата",
   "No enabled sorting rule matched the category and media type": "Ни одно включённое правило сортировки не подходит к категории и типу медиа",
+  "This computer only ({address})": "Только этот компьютер ({address})",
+  "All addresses": "Все адреса",
+  "All IPv4 addresses": "Все адреса IPv4",
+  "Choose all addresses to open DashNZB from phones and other computers. “This computer only” allows no other device.": "Чтобы открывать DashNZB с телефона и других компьютеров, выберите все адреса. Вариант «Только этот компьютер» закрывает доступ с других устройств.",
   "The computer running DashNZB does not have this address": "У компьютера, на котором работает DashNZB, нет этого адреса"
 }

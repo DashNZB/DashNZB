@@ -1992,5 +1992,9 @@
   "No enabled sorting rules configured": "사용 중인 정리 규칙이 없습니다",
   "Could not extract movie/TV/date metadata from sample name": "예시 이름에서 영화, TV 프로그램, 날짜를 인식하지 못했습니다",
   "No enabled sorting rule matched the category and media type": "카테고리와 미디어 유형에 맞는 사용 중인 정리 규칙이 없습니다",
+  "This computer only ({address})": "이 컴퓨터만 ({address})",
+  "All addresses": "모든 주소",
+  "All IPv4 addresses": "모든 IPv4 주소",
+  "Choose all addresses to open DashNZB from phones and other computers. “This computer only” allows no other device.": "휴대폰이나 다른 컴퓨터에서 DashNZB를 열려면 모든 주소를 선택하세요. ‘이 컴퓨터만’을 선택하면 다른 기기에서 열 수 없습니다.",
   "The computer running DashNZB does not have this address": "DashNZB를 실행하는 컴퓨터에 이 주소가 없습니다"
 }

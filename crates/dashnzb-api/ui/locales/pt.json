@@ -1992,5 +1992,9 @@
   "No enabled sorting rules configured": "Nenhuma regra de organização ativada",
   "Could not extract movie/TV/date metadata from sample name": "Nenhum filme, série ou data reconhecido no nome de exemplo",
   "No enabled sorting rule matched the category and media type": "Nenhuma regra de organização ativada corresponde à categoria e ao tipo de mídia",
+  "This computer only ({address})": "Somente este computador ({address})",
+  "All addresses": "Todos os endereços",
+  "All IPv4 addresses": "Todos os endereços IPv4",
+  "Choose all addresses to open DashNZB from phones and other computers. “This computer only” allows no other device.": "Escolha todos os endereços para abrir o DashNZB no celular e em outros computadores. “Somente este computador” não permite nenhum outro dispositivo.",
   "The computer running DashNZB does not have this address": "O computador que executa o DashNZB não tem este endereço"
 }

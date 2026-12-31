@@ -1992,5 +1992,9 @@
   "No enabled sorting rules configured": "沒有啟用的整理規則",
   "Could not extract movie/TV/date metadata from sample name": "無法從範例名稱辨識電影、節目或日期",
   "No enabled sorting rule matched the category and media type": "沒有符合此分類和媒體類型的已啟用整理規則",
+  "This computer only ({address})": "僅限本機（{address}）",
+  "All addresses": "所有位址",
+  "All IPv4 addresses": "所有 IPv4 位址",
+  "Choose all addresses to open DashNZB from phones and other computers. “This computer only” allows no other device.": "要從手機或其他電腦開啟 DashNZB，請選擇所有位址。選擇「僅限本機」後，其他裝置無法存取。",
   "The computer running DashNZB does not have this address": "執行 DashNZB 的電腦沒有這個位址"
 }

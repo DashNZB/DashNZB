@@ -1992,5 +1992,9 @@
   "No enabled sorting rules configured": "Geen sorteerregel ingeschakeld",
   "Could not extract movie/TV/date metadata from sample name": "Geen film, serie of datum herkend in de voorbeeldnaam",
   "No enabled sorting rule matched the category and media type": "Geen ingeschakelde sorteerregel past bij de categorie en het mediatype",
+  "This computer only ({address})": "Alleen deze computer ({address})",
+  "All addresses": "Alle adressen",
+  "All IPv4 addresses": "Alle IPv4-adressen",
+  "Choose all addresses to open DashNZB from phones and other computers. “This computer only” allows no other device.": "Kies alle adressen om DashNZB op telefoons en andere computers te openen. ‘Alleen deze computer’ laat geen ander apparaat toe.",
   "The computer running DashNZB does not have this address": "De computer waarop DashNZB draait heeft dit adres niet"
 }

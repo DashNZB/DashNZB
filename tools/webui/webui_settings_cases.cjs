@@ -20,10 +20,10 @@ function setup(lang = "en") {
     state: { route: { tab: "config", configSection: "general" }, config: { misc: { api_key: "NEVER_INDEX_THIS" } } },
   };
   const window = { NZB_APP: app, NZB_LOCALES: catalogs };
-  const ctx = vm.createContext({ document, window, Event, setTimeout() {} });
+  const ctx = vm.createContext({ document, window, Event, URL, setTimeout() {} });
   vm.runInContext(read("i18n.js"), ctx);
   vm.runInContext(script.replace("return { bindConfigValidation,", "return { SEARCH_FIELDS, findSettings, revealSetting, bindConfigValidation,"), ctx);
-  return { app, document, elements, i18n: window.NZB_I18N, ...window.NZB_CONFIG_FIELDS() };
+  return { app, document, window, elements, i18n: window.NZB_I18N, ...window.NZB_CONFIG_FIELDS() };
 }
 
 test("settings are searchable by section, localized label, English and raw key without reading values", () => {
@@ -51,6 +51,38 @@ test("settings are searchable by section, localized label, English and raw key w
       assert.ok(find(i18n.settingLabel(label, "ja")).some(item => item.id === id), id);
     }
   }
+});
+
+function listenPage(hostname, loopback, misc) {
+  const page = setup();
+  let field;
+  page.app.uiSelect = opts => (field = opts);
+  page.app.uiField = opts => (field = opts);
+  page.app.state.authInfo = { client_loopback: loopback };
+  page.app.state.config = { misc };
+  page.window.location = { hostname, href: `http://${hostname}:8080/config/general?x=1#y` };
+  return { ...page, options: overridden => {
+    page.listenField("g-host", misc, overridden);
+    return { ...field, options: field.options && Array.from(field.options, ([value, label]) => `${value} = ${label}`) };
+  } };
+}
+
+test("the listen address offers the addresses of the computer and keeps the saved one", () => {
+  const own = ["10.0.0.20", "fd39::1"];
+  const { options, selected } = listenPage("nas.lan", true, { host: "127.0.0.1", listen_addresses: own }).options(false);
+  assert.equal(selected, "127.0.0.1");
+  assert.deepEqual(options, [
+    "127.0.0.1 = This computer only (127.0.0.1)", "localhost = This computer only (localhost)",
+    ":: = All addresses", "0.0.0.0 = All IPv4 addresses", "10.0.0.20 = 10.0.0.20", "fd39::1 = fd39::1",
+  ]);
+  const ipv4 = listenPage("nas.lan", true, { host: "10.0.0.99", listen_addresses: ["10.0.0.20"] }).options(false);
+  assert.ok(!ipv4.options.some(option => option.startsWith("::")), "no IPv6 choice without an IPv6 address");
+  assert.equal(ipv4.options.at(-1), "10.0.0.99 = 10.0.0.99");
+  assert.equal(ipv4.selected, "10.0.0.99");
+  assert.equal(listenPage("nas.lan", true, { host: "[::]", listen_addresses: own }).options(false).selected, "::");
+  const locked = listenPage("nas.lan", true, { host: "0.0.0.0" }).options(true);
+  assert.equal(locked.disabled, true);
+  assert.equal(locked.param, undefined);
 });
 
 test("legacy sequential mode resolves to the visible strategy only once", () => {

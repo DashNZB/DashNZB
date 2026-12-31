@@ -849,6 +849,35 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
     if (preview && s.mode !== "off") preview.textContent = "https://" + s.domain + (s.port === 443 ? "" : ":" + s.port) + (m.url_base ? "/" + m.url_base.replace(/^\/+|\/+$/g, "") : "") + "/";
   }
 
+  const LOOPBACK = /^(localhost|127(\.\d+){3}|\[?::1\]?)$/i;
+  const ALL_ADDRESSES = /^(0\.0\.0\.0|::)$/;
+  const bareHost = host => (host || "127.0.0.1").trim().replace(/^\[(.*)\]$/, "$1");
+
+  function listenField(id, m, overridden) {
+    const value = bareHost(m.host);
+    if (overridden) return APP.uiField({ id, disabled: true, label: I18N.t("Listen Host (CLI/env override)"), value });
+    const own = m.listen_addresses || [];
+    const hosts = ["127.0.0.1", "localhost", ...(own.some(ip => ip.includes(":")) ? ["::"] : []), "0.0.0.0", ...own];
+    // A name or an address that is gone right now stays selected.
+    if (!hosts.includes(value)) hosts.push(value);
+    const name = host => host === "::" ? I18N.t("All addresses")
+      : host === "0.0.0.0" ? I18N.t("All IPv4 addresses")
+      : LOOPBACK.test(host) ? I18N.t("This computer only ({address})", { address: host }) : host;
+    const label = I18N.t("Listen address");
+    return APP.uiSelect({
+      id, param: "host", label, labelHtml: `${esc(label)} ${timingNote("restart", true)}`,
+      help: I18N.t("Choose all addresses to open DashNZB from phones and other computers. “This computer only” allows no other device."),
+      options: hosts.map(host => [host, name(host)]), selected: value,
+    });
+  }
+
+  // The host part of the page address after a restart.
+  function reconnectHost(m) {
+    const host = bareHost(m.host);
+    if (ALL_ADDRESSES.test(host)) return window.location.hostname;
+    return host.includes(":") ? `[${host}]` : host;
+  }
+
   function openDirBrowserModal(targetInputId, triggerEl) {
     const input = document.getElementById(targetInputId);
     let currentPath = input ? input.value.trim() : "";
@@ -941,5 +970,5 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
 
   }
 
-  return { bindConfigValidation, timingNote, settingTiming, hasTiming, bindClientKeys, queueChecks, bindCoveredChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch, settingTitle, withoutPlaced };
+  return { bindConfigValidation, timingNote, settingTiming, hasTiming, bindClientKeys, queueChecks, bindCoveredChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, listenField, reconnectHost, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch, settingTitle, withoutPlaced };
 };

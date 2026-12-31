@@ -70,7 +70,7 @@
 
   const {
     timingNote, settingTiming, hasTiming,
-    bindClientKeys, queueChecks, bindCoveredChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, bindConfigValidation, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch, settingTitle, withoutPlaced,
+    bindClientKeys, queueChecks, bindCoveredChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, listenField, reconnectHost, bindConfigValidation, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch, settingTitle, withoutPlaced,
   } = window.NZB_CONFIG_FIELDS(section => {
     creatingSection = section;
     invalidateAndRender();
@@ -213,10 +213,9 @@
   function renderGeneral(host, cfg, lockBanner) {
     const m = cfg.misc || {};
     const cliOverridden = new Set(Array.isArray(m.cli_overridden_fields) ? m.cli_overridden_fields : []);
-    const hostOverridden = cliOverridden.has("host");
     const portOverridden = cliOverridden.has("port");
     const sessions = APP.state.sessions || [];
-    const reconnectUrl = `${window.location.protocol}//${m.host || "127.0.0.1"}:${m.port || 8080}${m.url_base ? "/" + String(m.url_base).replace(/^\/+|\/+$/g, "") : ""}/`;
+    const reconnectUrl = `${window.location.protocol}//${reconnectHost(m)}:${m.port || 8080}${m.url_base ? "/" + String(m.url_base).replace(/^\/+|\/+$/g, "") : ""}/`;
     const getBackupWritePerm = () => {
       const auth = APP.state.authInfo || APP.state.auth || {};
       const configLocked = Boolean(m.config_lock || auth.config_lock);
@@ -237,7 +236,7 @@
         <h2>${esc(I18N.t("General, Network & Access"))}</h2>
         <form id="cfg-general-form" class="stack">
           <div class="grid-3">
-            ${uiField({ id: "g-host", param: hostOverridden ? undefined : "host", disabled: hostOverridden, trim: true, labelHtml: hostOverridden ? esc(I18N.t("Listen Host (CLI/env override)")) : timed(I18N.t("Listen address"), "restart"), value: m.host || "127.0.0.1" })}
+            ${listenField("g-host", m, cliOverridden.has("host"))}
             ${uiField({ id: "g-port", param: portOverridden ? undefined : "port", disabled: portOverridden, trim: true, type: "number", min: 1, max: 65535, labelHtml: portOverridden ? esc(I18N.t("Listen Port (CLI/env override)")) : timed(I18N.t("Listen port"), "restart"), value: m.port || 8080 })}
             ${uiField({ id: "g-urlbase", param: "url_base", trim: true, labelHtml: timed(I18N.t("URL prefix"), "restart"), value: m.url_base || "", example: "/dashnzb" })}
             ${uiSelect({ id: "g-exposure", param: "inet_exposure", label: I18N.t("External Access"), options: exposureOptions(), selected: Number(m.inet_exposure ?? 5) })}

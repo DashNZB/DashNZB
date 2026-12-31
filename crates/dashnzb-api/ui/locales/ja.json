@@ -1992,5 +1992,9 @@
   "No enabled sorting rules configured": "有効なソートルールがありません",
   "Could not extract movie/TV/date metadata from sample name": "サンプル名から映画、テレビ番組、日付を認識できませんでした",
   "No enabled sorting rule matched the category and media type": "カテゴリとメディアの種類に一致する有効なソートルールがありません",
+  "This computer only ({address})": "このコンピューターのみ（{address}）",
+  "All addresses": "すべてのアドレス",
+  "All IPv4 addresses": "すべての IPv4 アドレス",
+  "Choose all addresses to open DashNZB from phones and other computers. “This computer only” allows no other device.": "スマートフォンや他のコンピューターから DashNZB を開くには、すべてのアドレスを選択します。「このコンピューターのみ」では他のデバイスから開けません。",
   "The computer running DashNZB does not have this address": "DashNZB を実行しているコンピューターにこのアドレスはありません"
 }

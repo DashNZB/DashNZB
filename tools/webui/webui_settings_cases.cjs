@@ -35,10 +35,11 @@ test("settings are searchable by section, localized label, English and raw key w
   assert.equal(find("服务器 TLS")[0].section, "server");
   assert.equal(find("servers optional")[0].id, "srv-optional");
   assert.equal(find("indexers enabled")[0].id, "idx-en");
+  assert.equal(find("sonarr")[0].section, "arr");
   assert.equal(find("special_test")[0].section, "special");
   assert.equal(find("NEVER_INDEX_THIS").length, 0);
-  assert.equal(Object.keys(SEARCH_FIELDS).length, 12);
-  const template = [read("views-config.js"), ...sections.filter(source => source !== script)].join("\n");
+  assert.equal(Object.keys(SEARCH_FIELDS).length, 13);
+  const template = [read("views-config.js"), read("views-arr.js"), ...sections.filter(source => source !== script)].join("\n");
   const sharedChecks = new Set([...queueChecks, ...ppChecks, ...duplicateChecks].map(([id]) => id));
   for (const fields of Object.values(SEARCH_FIELDS)) {
     for (const [id, , label] of fields) {

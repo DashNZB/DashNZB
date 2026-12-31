@@ -1317,7 +1317,7 @@ function arrPage(answer) {
 test("Sonarr is connected after a preview of the changes", async () => {
   const page = arrPage((mode) => ({ ok: true, data: mode === "arr_connect" ? ARR_CONNECTED : ARR_REPORT }));
   const { calls, type, click, check, form, out, getEl } = page;
-  assert.match(getEl("config-content").innerHTML, /<h2>Sonarr, Radarr and Prowlarr<\/h2>/);
+  assert.match(getEl("config-content").innerHTML, /<h2>App Connections<\/h2>/);
   assert.match(form(), /id="arr-app-sonarr" aria-pressed="true"/);
   assert.match(form(), /Address of Sonarr/);
   // The address of this page is the best guess for the address of DashNZB.

@@ -297,10 +297,10 @@ Renewal starts after two thirds of the certificate lifetime. Failures trigger a 
 
 ### Sonarr, Radarr and Prowlarr
 
-Open **Config → Sonarr, Radarr and Prowlarr**, or the last step of the setup
-wizard. Enter the address and API key of the program, and the address at which it
-reaches DashNZB. **Check Connection** changes no settings and lists what
-connecting would change.
+Open **Config → App Connections**, or the last step of the setup wizard. Enter
+the address and API key of the program, and the address at which it reaches
+DashNZB. **Check Connection** changes no settings and lists what connecting would
+change.
 
 For Sonarr and Radarr:
 

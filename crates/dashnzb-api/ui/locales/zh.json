@@ -1757,6 +1757,7 @@
   "Tell me when a new DashNZB release is out (checks api.github.com once a day)": "有新版 DashNZB 时通知我（每天查询一次 api.github.com）",
   "Enable automatic backups ({interval})": "启用自动备份（{interval}）",
   "Connect Sonarr, Radarr or Prowlarr": "连接 Sonarr、Radarr 或 Prowlarr",
+  "App Connections": "应用连接",
   "Sonarr, Radarr and Prowlarr": "Sonarr、Radarr 和 Prowlarr",
   "Address of {app}": "{app} 的地址",
   "Shown in {app} under Settings, General": "在 {app} 的“Settings → General”中查看",

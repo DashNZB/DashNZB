@@ -1757,6 +1757,7 @@
   "Tell me when a new DashNZB release is out (checks api.github.com once a day)": "Avisarme cuando haya una nueva versión de DashNZB (consulta api.github.com una vez al día)",
   "Enable automatic backups ({interval})": "Activar copias de seguridad automáticas ({interval})",
   "Connect Sonarr, Radarr or Prowlarr": "Conectar Sonarr, Radarr o Prowlarr",
+  "App Connections": "Conexión de aplicaciones",
   "Sonarr, Radarr and Prowlarr": "Sonarr, Radarr y Prowlarr",
   "Address of {app}": "Dirección de {app}",
   "Shown in {app} under Settings, General": "En {app}, está en «Settings → General»",

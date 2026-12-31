@@ -437,6 +437,7 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
       ["idx-limit-window", "api_limit_window_hours", "Window (hours)"],
       ["idx-limit-count", "api_limit_count", "Max API calls"],
     ],
+    arr: [["arr-url", "sonarr radarr prowlarr", "Sonarr, Radarr and Prowlarr"]],
     proxy: [
       ["px-global", "global_proxy socks5 socks5h http https", "Proxy URL"],
       ["px-noproxy", "no_proxy", "Bypass Rules"],

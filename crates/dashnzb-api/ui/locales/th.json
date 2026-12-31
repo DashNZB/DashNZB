@@ -1757,6 +1757,7 @@
   "Tell me when a new DashNZB release is out (checks api.github.com once a day)": "แจ้งเมื่อมี DashNZB รุ่นใหม่ (ตรวจสอบ api.github.com วันละครั้ง)",
   "Enable automatic backups ({interval})": "เปิดใช้งานการสำรองข้อมูลอัตโนมัติ ({interval})",
   "Connect Sonarr, Radarr or Prowlarr": "เชื่อมต่อ Sonarr, Radarr หรือ Prowlarr",
+  "App Connections": "การเชื่อมต่อแอป",
   "Sonarr, Radarr and Prowlarr": "Sonarr, Radarr และ Prowlarr",
   "Address of {app}": "ที่อยู่ของ {app}",
   "Shown in {app} under Settings, General": "ดูได้ใน {app} ที่ “Settings → General”",

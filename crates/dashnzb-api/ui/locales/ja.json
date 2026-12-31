@@ -1757,6 +1757,7 @@
   "Tell me when a new DashNZB release is out (checks api.github.com once a day)": "DashNZB の新しいリリースを通知する（1 日 1 回 api.github.com を確認）",
   "Enable automatic backups ({interval})": "自動バックアップを有効にする（{interval}）",
   "Connect Sonarr, Radarr or Prowlarr": "Sonarr、Radarr、Prowlarr を接続",
+  "App Connections": "アプリ連携",
   "Sonarr, Radarr and Prowlarr": "Sonarr、Radarr、Prowlarr",
   "Address of {app}": "{app} のアドレス",
   "Shown in {app} under Settings, General": "{app} の「Settings → General」で確認できます",

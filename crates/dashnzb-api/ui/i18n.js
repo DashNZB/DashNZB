@@ -837,8 +837,9 @@
     return text;
   }
 
+  // Keep a measurement together when a queue cell or a metric wraps.
   function formatScaled(value, base, units, reference = 0) {
-    if (!Number.isFinite(value) || value <= 0) return `0 ${units[0]}`;
+    if (!Number.isFinite(value) || value <= 0) return `0\u00a0${units[0]}`;
     // Near a limit like 1 MiB/s keep its unit on both sides of the boundary.
     // Only the unit follows the limit. The displayed number is always measured.
     let scale = reference > 0 && Math.abs(value - reference) <= reference * 0.1 ? reference : value;
@@ -848,7 +849,7 @@
       value /= base;
       idx++;
     }
-    return `${value >= 100 || idx === 0 ? value.toFixed(0) : value.toFixed(2)} ${units[idx]}`;
+    return `${value >= 100 || idx === 0 ? value.toFixed(0) : value.toFixed(2)}\u00a0${units[idx]}`;
   }
 
   window.NZB_I18N = {

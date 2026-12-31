@@ -1213,7 +1213,7 @@ test("the wizard imports from a running SABnzbd with its address and API key", a
   assert.doesNotMatch(html(), /id="wiz-mig-pass-2"|id="wiz-mig-(categories|sorting|rss|schedules)"/);
   // Only settings that would change, under the names of their Config pages.
   assert.match(html(), /Switches \(2\)/);
-  assert.match(html(), /<strong>Bandwidth limit<\/strong>: 0 B\/s → 10(\.0+)? MiB\/s/);
+  assert.match(html(), /<strong>Bandwidth limit<\/strong>: 0\u00a0B\/s → 10(\.0+)?\u00a0MiB\/s/);
   assert.match(html(), /<strong>Extract RAR archives<\/strong>: Yes → No/);
   assert.doesNotMatch(html(), /direct_unpack|bandwidth_limit_bps/);
 
@@ -2421,15 +2421,15 @@ test("queue rates near the limit keep its unit without clamping measured speed",
   window.NZB_APP.onPrefsChanged = () => {};
   const fmt = (n, limit) => window.NZB_I18N.formatSpeed(n, limit);
   const mib = 1024 * 1024;
-  assert.equal(fmt(mib * 0.99, mib), "0.99 MiB/s");
-  assert.equal(fmt(mib * 1.01, mib), "1.01 MiB/s");
-  assert.equal(fmt(mib / 2, mib), "512 KiB/s");
-  assert.equal(fmt(mib - 1024), "1023 KiB/s");
-  assert.equal(fmt(0, mib), "0 B/s");
+  assert.equal(fmt(mib * 0.99, mib), "0.99\u00a0MiB/s");
+  assert.equal(fmt(mib * 1.01, mib), "1.01\u00a0MiB/s");
+  assert.equal(fmt(mib / 2, mib), "512\u00a0KiB/s");
+  assert.equal(fmt(mib - 1024), "1023\u00a0KiB/s");
+  assert.equal(fmt(0, mib), "0\u00a0B/s");
   window.NZB_PREFS.set({ sizeUnit: "decimal" });
-  assert.equal(fmt(990000, 1000000), "0.99 MB/s");
+  assert.equal(fmt(990000, 1000000), "0.99\u00a0MB/s");
   window.NZB_PREFS.set({ speedUnit: "bits" });
-  assert.equal(fmt(123750, 125000), "0.99 Mbit/s");
+  assert.equal(fmt(123750, 125000), "0.99\u00a0Mbit/s");
 });
 
 test("queue samples live stream bytes through delayed disk flushes and resets on source changes", async () => {
@@ -3749,7 +3749,7 @@ test("post-processing reports measured work only and clears finished claims", ()
   assert.match(live.innerHTML, /test&lt;one&gt;/);
   assert.match(live.innerHTML, /Repairing/);
   assert.match(live.innerHTML, /25%/);
-  assert.match(live.innerHTML, /512 B\/s/);
+  assert.match(live.innerHTML, /512\u00a0B\/s/);
   assert.match(live.innerHTML, /ETA 6s/);
   Object.assign(p, { bytes_per_sec: 0, eta_secs: null });
   window.NZB_VIEWS_MAIN.renderQueue();

@@ -182,9 +182,8 @@
         ? I18N.formatTimestamp(Math.floor((q.etaSampleMs ?? Date.now()) / 1000) + Math.ceil(estimate.bytes_left / etaBps)) : "";
 
       const hasWork = estimate?.bytes_total > 0;
-      // Keep "1.60 GiB" on one line so a narrow tile wraps at the slash, never inside a size.
-      const left = hasWork ? I18N.formatBytes(estimate.bytes_left).replace(/ /g, "\u00A0") : "";
-      const total = hasWork ? I18N.formatBytes(estimate.bytes_total).replace(/ /g, "\u00A0") : "";
+      const left = hasWork ? I18N.formatBytes(estimate.bytes_left) : "";
+      const total = hasWork ? I18N.formatBytes(estimate.bytes_total) : "";
       setMetric(remEl, left === total ? left : `${left} / ${total}`, hasWork);
 
       if (diskEl) {

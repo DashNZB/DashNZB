@@ -216,7 +216,7 @@
     const cliOverridden = new Set(Array.isArray(m.cli_overridden_fields) ? m.cli_overridden_fields : []);
     const portOverridden = cliOverridden.has("port");
     const sessions = APP.state.sessions || [];
-    const reconnectUrl = `${window.location.protocol}//${reconnectHost(m)}:${m.port || 8080}${m.url_base ? "/" + String(m.url_base).replace(/^\/+|\/+$/g, "") : ""}/`;
+    const reconnectUrl = `http://${reconnectHost(m)}:${m.port || 8080}${m.url_base ? "/" + String(m.url_base).replace(/^\/+|\/+$/g, "") : ""}/`;
     const getBackupWritePerm = () => {
       const auth = APP.state.authInfo || APP.state.auth || {};
       const configLocked = Boolean(m.config_lock || auth.config_lock);

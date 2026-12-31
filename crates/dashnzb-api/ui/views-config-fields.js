@@ -845,7 +845,6 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
     });
     el("reload")?.addEventListener("click", () => APP.runFormSave(form, () => submit(true)));
     const preview = document.getElementById("g-reconnect-preview");
-    if (preview && pending && s.mode === "off") preview.textContent = "http://" + window.location.hostname + ":" + m.port + "/" + (m.url_base || "").replace(/^\/+|\/+$/g, "");
     if (preview && s.mode !== "off") preview.textContent = "https://" + s.domain + (s.port === 443 ? "" : ":" + s.port) + (m.url_base ? "/" + m.url_base.replace(/^\/+|\/+$/g, "") : "") + "/";
   }
 
@@ -886,7 +885,8 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
     if (!/^(localhost|[\d.]+|\[.+\])$/i.test(here) || host === here || LOOPBACK.test(host)) return "";
     const next = new URL(window.location.href);
     next.hostname = host;
-    next.port = String(m.port);
+    // The configured port speaks HTTP only.
+    if (next.protocol === "http:") next.port = String(m.port);
     next.pathname = "/" + (m.url_base || "").replace(/^\/+|\/+$/g, "");
     next.search = next.hash = "";
     return next.href;

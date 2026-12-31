@@ -53,14 +53,14 @@ test("settings are searchable by section, localized label, English and raw key w
   }
 });
 
-function listenPage(hostname, loopback, misc) {
+function listenPage(hostname, loopback, misc, origin = `http://${hostname}:8080`) {
   const page = setup();
   let field;
   page.app.uiSelect = opts => (field = opts);
   page.app.uiField = opts => (field = opts);
   page.app.state.authInfo = { client_loopback: loopback };
   page.app.state.config = { misc };
-  page.window.location = { hostname, href: `http://${hostname}:8080/config/general?x=1#y` };
+  page.window.location = { hostname, href: origin + "/config/general?x=1#y" };
   return { ...page, options: overridden => {
     page.listenField("g-host", misc, overridden);
     return { ...field, options: field.options && Array.from(field.options, ([value, label]) => `${value} = ${label}`) };
@@ -118,6 +118,9 @@ test("a changed listen address leads to the new page address", () => {
   assert.deepEqual(at("nas.example.org", "10.0.0.20"), ["10.0.0.20", ""]);
   // Through a proxy on the same computer: another device cannot open the loopback address.
   for (const host of ["127.0.0.1", "localhost", "::1"]) assert.equal(at("192.168.1.5", host)[1], "", host);
+  // The configured port speaks HTTP only.
+  const misc = { host: "10.0.0.20", port: 9090 };
+  assert.equal(listenPage("127.0.0.1", true, misc, "https://127.0.0.1:8443").movedAddress(misc), "https://10.0.0.20:8443/");
 });
 
 test("legacy sequential mode resolves to the visible strategy only once", () => {

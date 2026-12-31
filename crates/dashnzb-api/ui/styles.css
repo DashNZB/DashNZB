@@ -4578,3 +4578,5 @@ body:has(.image-overlay) { overflow: hidden; }
 
 .wiz-mig-list { margin:0; padding-inline-start:1.75rem; overflow-wrap:anywhere; }
 .wiz-mig-password { margin-block:.4rem .9rem; }
+.arr-group { margin-block-start:.5rem; }
+.arr-group > .banner { margin-block-start:.5rem; }

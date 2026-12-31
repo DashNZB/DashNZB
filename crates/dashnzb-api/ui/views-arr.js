@@ -1,4 +1,4 @@
-// Connects a running Sonarr or Radarr to DashNZB. The settings page and the last step of
+// Connects a running Sonarr, Radarr or Prowlarr to DashNZB. The settings page and the last step of
 // the setup wizard show the same form.
 (function () {
   const APP = window.NZB_APP;
@@ -8,15 +8,20 @@
   const APPS = {
     sonarr: { name: "Sonarr", address: "http://192.168.1.10:8989" },
     radarr: { name: "Radarr", address: "http://192.168.1.10:7878" },
+    prowlarr: { name: "Prowlarr", address: "http://192.168.1.10:9696" },
   };
+  const noLogins = () => Object.fromEntries(Object.keys(APPS).map((id) => [id, {}]));
 
   // Typed addresses and keys are kept here, never in the markup.
   let app = "sonarr";
-  let logins = { sonarr: {}, radarr: {} };
+  let logins = noLogins();
   let ownAddress = null;
   // What the program answered last: a preview of the changes, or the state after them.
   let report = null;
   let turnOff = new Set();
+  // Only Prowlarr is also useful without DashNZB as its download client.
+  let addClient = true;
+  let addIndexers = new Set();
   let error = "";
   // The last check failed only because of a certificate that the user may trust.
   let canTrust = false;
@@ -38,8 +43,9 @@
   function reset() {
     forget();
     app = "sonarr";
-    logins = { sonarr: {}, radarr: {} };
+    logins = noLogins();
     ownAddress = null;
+    addClient = true;
     if (place) place.innerHTML = "";
     place = null;
   }
@@ -74,9 +80,7 @@
     for (const id of Object.keys(APPS)) {
       byId(`arr-app-${id}`).addEventListener("click", () => {
         if (busy === "connect" || app === id) return;
-        forget();
-        app = id;
-        mount(host);
+        choose(id);
         byId(`arr-app-${id}`).focus();
       });
     }
@@ -91,6 +95,12 @@
     keepTyped("arr-key", login.key, (value) => { login.key = value; });
     keepTyped("arr-own", ownAddress, (value) => { ownAddress = value; });
     draw();
+  }
+
+  function choose(id) {
+    forget();
+    app = id;
+    mount(place);
   }
 
   // What was checked no longer matches the fields once one of them changes.
@@ -121,51 +131,133 @@
       check();
     });
     if (!report) return;
-    if (report.folder.state === "missing") {
+    if (report.folder?.state === "missing") {
       const input = byId("arr-local");
       input.value = logins[app].local_path || "";
       input.addEventListener("input", () => { logins[app].local_path = input.value; });
     }
-    for (const { id } of report.others) {
-      const box = byId(`arr-off-${id}`);
+    const onTick = (id, changed) => {
+      const box = byId(id);
       box.addEventListener("change", () => {
-        if (box.checked) turnOff.add(id);
-        else turnOff.delete(id);
+        changed(box.checked);
         byId("arr-connect").disabled = !!busy || !hasChanges();
+      });
+    };
+    const keepIn = (set, id) => (ticked) => (ticked ? set.add(id) : set.delete(id));
+    for (const { id } of report.others) onTick(`arr-off-${id}`, keepIn(turnOff, id));
+    for (const { id } of newIndexers()) onTick(`arr-idx-${id}`, keepIn(addIndexers, id));
+    if (choosesClient()) {
+      onTick("arr-client", (ticked) => {
+        addClient = ticked;
+        if (report.others.length) byId("arr-others").hidden = !ticked;
       });
     }
     byId("arr-connect")?.addEventListener("click", connect);
   }
 
+  const newIndexers = () => (report.indexers?.problem ? [] : report.indexers?.found || []).filter((indexer) => indexer.state !== "added");
+  const choosesClient = () => !!report.indexers && !report.connected && !report.client_problem;
+  // Whether DashNZB is a download client of the program afterwards.
+  const usesClient = () => report.connected || (!report.client_problem && (!report.indexers || addClient));
+
   function hasChanges() {
-    return !report.connected || report.folder.state === "elsewhere" || turnOff.size > 0;
+    const mapped = report.folder?.state === "elsewhere";
+    return mapped || addIndexers.size > 0 || (usesClient() && (!report.connected || turnOff.size > 0));
   }
 
   function renderReport() {
     if (!report) return "";
     const { name } = APPS[report.app];
-    const { client, category, folder, others, connected } = report;
-    const changes = [];
-    if (!connected) {
-      changes.push(report.client_exists
-        ? I18N.t("Update the download client {name}", { name: client })
-        : I18N.t("Add the download client {name} with the category {category}", { name: client, category }));
-    }
-    if (!report.category_exists) changes.push(I18N.t("Create the category {category} in DashNZB", { category }));
-    const items = changes.map(esc);
+    const { folder, others, connected, indexers } = report;
+    const canChange = connected
+      ? folder?.state === "elsewhere" || others.length > 0 || newIndexers().length > 0
+      : !report.client_problem || newIndexers().length > 0;
+    let label = I18N.t("Connect {app}", { app: name });
+    if (busy === "connect") label = I18N.t("Saving…");
+    else if (connected) label = indexers ? I18N.t("Save Changes") : I18N.t("Save Changes in {app}", { app: name });
+    return `${connected ? `<div class="banner ok"><span>${esc(I18N.t("{app} is connected to DashNZB", { app: name }))}</span></div>` : ""}
+      ${indexers ? renderIndexers(name, indexers) + renderClient() : renderChanges()}
+      ${folder ? renderFolder(name, folder) : ""}
+      ${renderOthers(name, others)}
+      ${canChange ? `<div class="row"><button type="button" class="primary" id="arr-connect" ${busy || !hasChanges() ? "disabled" : ""}>${esc(label)}</button></div>` : ""}`;
+  }
+
+  function clientChange() {
+    const { client: name, category, client_exists } = report;
+    return client_exists
+      ? I18N.t("Update the download client {name}", { name })
+      : I18N.t("Add the download client {name} with the category {category}", { name, category });
+  }
+
+  function categoryChange() {
+    const { category, category_exists } = report;
+    return category_exists ? [] : [I18N.t("Create the category {category} in DashNZB", { category })];
+  }
+
+  function renderChanges() {
+    const { connected, folder } = report;
+    const items = [...(connected ? [] : [clientChange()]), ...categoryChange()].map(esc);
     if (folder.state === "elsewhere") {
       items.push(textWithCode("Add the path mapping {remote} → {local}", { remote: folder.remote, local: folder.local }));
     }
-    const canChange = !connected || folder.state === "elsewhere" || others.length > 0;
-    const label = busy === "connect" ? I18N.t("Saving…") : I18N.t(connected ? "Save Changes in {app}" : "Connect {app}", { app: name });
-    return `${connected ? `<div class="banner ok"><span>${esc(I18N.t("{app} is connected to DashNZB", { app: name }))}</span></div>` : ""}
-      ${items.length ? `<div class="stack">
+    return items.length ? `<div class="stack">
           <strong>${esc(I18N.t("These changes will be made:"))}</strong>
           <ul class="wiz-mig-list">${items.map((item) => `<li>${item}</li>`).join("")}</ul>
-        </div>` : ""}
-      ${renderFolder(name, folder)}
-      ${renderOthers(name, others)}
-      ${canChange ? `<div class="row"><button type="button" class="primary" id="arr-connect" ${busy || !hasChanges() ? "disabled" : ""}>${esc(label)}</button></div>` : ""}`;
+        </div>` : "";
+  }
+
+  function renderGroup({ id, title, help, content, hidden = false }) {
+    if (!content) return "";
+    return `<div class="arr-group" id="${id}" role="group" aria-labelledby="${id}-h" ${hidden ? "hidden" : ""}>
+        <div class="field-heading"><strong id="${id}-h">${esc(title)}</strong><button type="button" class="plain field-help" aria-label="${esc(`${I18N.t("Help")}: ${title}`)}" title="${esc(help)}"><span aria-hidden="true">i</span></button></div>
+        ${content}
+      </div>`;
+  }
+
+  function renderChoice(id, label, checked, notes = []) {
+    return `<div>
+          ${uiCheck({ id, label, checked, disabled: !!busy })}
+          ${notes.length ? `<ul class="muted wiz-mig-list">${notes.map((note) => `<li>${esc(note)}</li>`).join("")}</ul>` : ""}
+        </div>`;
+  }
+
+  const listNames = (names) => new Intl.ListFormat(I18N.locale(), { type: "conjunction" }).format(names);
+
+  function renderIndexers(name, { problem, found }) {
+    const added = found.filter((indexer) => indexer.state === "added").map((indexer) => indexer.name);
+    const parts = [];
+    if (added.length) {
+      const text = esc(I18N.t("Indexers added to DashNZB: {names}", { names: listNames(added) }));
+      parts.push(report.connected ? `<p class="muted">${text}</p>` : `<div class="banner ok"><span>${text}</span></div>`);
+    }
+    if (!found.length) parts.push(`<p class="muted">${esc(I18N.t("{app} has no Usenet indexers that are turned on", { app: name }))}</p>`);
+    else if (problem) parts.push(`<div class="banner warn"><span>${esc(I18N.message(problem))}</span></div>`);
+    const rows = (update) => newIndexers().filter(({ state }) => (state === "outdated") === update).map(({ id, name: indexer, state }) =>
+      renderChoice(`arr-idx-${id}`, indexer, addIndexers.has(id), state === "name_taken" ? [I18N.t("DashNZB already has an indexer with this name")] : [])).join("");
+    parts.push(renderGroup({
+      id: "arr-update",
+      title: I18N.t("Update indexers in DashNZB"),
+      help: I18N.t("DashNZB has an old address or API key for these indexers"),
+      content: rows(true),
+    }), renderGroup({
+      id: "arr-add",
+      title: I18N.t("Add indexers to DashNZB"),
+      help: I18N.t("DashNZB searches these indexers through {app}", { app: name }),
+      content: rows(false),
+    }));
+    return parts.join("");
+  }
+
+  function renderClient() {
+    if (report.connected) return "";
+    return renderGroup({
+      id: "arr-own-client",
+      title: I18N.t("Download client"),
+      help: I18N.t("Prowlarr uses it for downloads that you start on its search page"),
+      content: choosesClient()
+        ? renderChoice("arr-client", clientChange(), addClient, categoryChange())
+        : `<div class="banner warn"><span>${esc(I18N.message(report.client_problem))}</span></div>`,
+    });
   }
 
   function renderFolder(name, { state, path, local }) {
@@ -195,25 +287,16 @@
   }
 
   function renderOthers(name, others) {
-    if (!others.length) return "";
-    const title = I18N.t("Other download clients");
-    const help = I18N.t("{app} uses every download client that is turned on. A client that you turn off stays in {app}, but its remaining downloads are not imported.", { app: name });
+    const help = report.indexers
+      ? I18N.t("{app} uses every download client that is turned on. A client that you turn off stays in {app}.", { app: name })
+      : I18N.t("{app} uses every download client that is turned on. A client that you turn off stays in {app}, but its remaining downloads are not imported.", { app: name });
     const rows = others.map(({ id, name: client, waiting, indexers }) => {
       const notes = [];
       if (waiting) notes.push(I18N.t("Downloads not imported yet: {count}", { count: waiting }));
-      if (indexers.length) {
-        const names = new Intl.ListFormat(I18N.locale(), { type: "conjunction" }).format(indexers);
-        notes.push(I18N.t("Indexers that use only this client: {names}", { names }));
-      }
-      return `<div>
-          ${uiCheck({ id: `arr-off-${id}`, label: I18N.t("Turn off {name}", { name: client }), checked: turnOff.has(id), disabled: !!busy })}
-          ${notes.length ? `<ul class="muted wiz-mig-list">${notes.map((note) => `<li>${esc(note)}</li>`).join("")}</ul>` : ""}
-        </div>`;
+      if (indexers.length) notes.push(I18N.t("Indexers that use only this client: {names}", { names: listNames(indexers) }));
+      return renderChoice(`arr-off-${id}`, I18N.t("Turn off {name}", { name: client }), turnOff.has(id), notes);
     });
-    return `<div class="stack" role="group" aria-labelledby="arr-others-h">
-        <div class="field-heading"><strong id="arr-others-h">${esc(title)}</strong><button type="button" class="plain field-help" aria-label="${esc(`${I18N.t("Help")}: ${title}`)}" title="${esc(help)}"><span aria-hidden="true">i</span></button></div>
-        ${rows.join("")}
-      </div>`;
+    return renderGroup({ id: "arr-others", title: I18N.t("Other download clients"), help, content: rows.join(""), hidden: !usesClient() });
   }
 
   async function check() {
@@ -221,8 +304,10 @@
     const focused = document.activeElement?.id;
     const res = await send("check", "arr_check");
     if (!res) return;
-    if (res.ok) show(res.data);
-    else {
+    if (res.ok) {
+      show(res.data);
+      addIndexers = new Set(newIndexers().filter(({ state }) => state !== "name_taken").map(({ id }) => id));
+    } else {
       report = null;
       error = res.error;
       canTrust = !!res.data?.can_trust_certificate;
@@ -234,13 +319,17 @@
 
   async function connect() {
     if (busy || !report || !hasChanges()) return;
-    const res = await send("connect", "arr_connect", {
-      turn_off: [...turnOff].join(","),
+    const changes = { turn_off: usesClient() ? [...turnOff].join(",") : "" };
+    if (report.indexers) {
+      changes.indexers = [...addIndexers].join(",");
+      changes.add_client = usesClient() ? "1" : "0";
+    } else {
       // Only the mapping that the user has seen.
-      add_mapping: report.folder.state === "elsewhere" ? "1" : "0",
-    });
+      changes.add_mapping = report.folder.state === "elsewhere" ? "1" : "0";
+    }
+    const res = await send("connect", "arr_connect", changes);
     if (!res) return;
-    // The category may be new, even if a later change failed.
+    // The category or indexers may be new, even if a later change failed.
     const sent = request;
     await APP.loadSharedMetadata();
     if (sent !== request) return;
@@ -269,8 +358,9 @@
   function show(answer) {
     report = answer;
     const { connected, folder, others } = answer;
-    const ready = !connected && ["readable", "elsewhere"].includes(folder.state);
+    const ready = !connected && (!folder || ["readable", "elsewhere"].includes(folder.state));
     turnOff = new Set(others.filter((c) => ready && !c.waiting && !c.indexers.length).map((c) => c.id));
+    addIndexers = new Set();
     if (answer.app === app) return;
     // The address belongs to the other program.
     logins[answer.app] = logins[app];
@@ -287,7 +377,16 @@
     mount(byId("cfg-arr"));
   }
 
+  // Opens the settings page for this program.
+  function open(id) {
+    return APP.navigate("config", "arr", true, () => {
+      if (!place) return;
+      choose(id);
+      byId("arr-url").focus();
+    });
+  }
+
   window.NZB_VIEWS_CONFIG_SHARED.registerSection("arr", renderArr, { onLeave: reset, onReset: reset });
   window.NZB_VIEWS_SHARED.registerReset(reset);
-  window.NZB_VIEWS_ARR = { mount, address };
+  window.NZB_VIEWS_ARR = { mount, open };
 })();

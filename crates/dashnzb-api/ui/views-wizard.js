@@ -813,7 +813,6 @@
   function renderWizardFinish() {
     const misc = APP.state.config?.misc || {};
     const backupInterval = misc.auto_backup_interval === "weekly" ? I18N.t("Weekly") : I18N.t("Daily");
-    const address = window.NZB_VIEWS_ARR.address();
     return `
       <section class="stack" aria-labelledby="wiz-folders-h">
         <h3 id="wiz-folders-h">${esc(I18N.configLabel("folders"))}</h3>
@@ -828,7 +827,6 @@
       <section class="stack" aria-labelledby="wiz-arr-h">
         <h3 id="wiz-arr-h">${esc(I18N.t("Connect Sonarr, Radarr or Prowlarr"))}</h3>
         <div id="wiz-arr"></div>
-        <p class="muted">${APP.textWithCode("In Prowlarr, add DashNZB as a SABnzbd download client with the address {address} and the Admin API key from {path}.", { address }, { path: `${I18N.t("navConfig")} → ${I18N.configLabel("general")}` })}</p>
       </section>`;
   }
 

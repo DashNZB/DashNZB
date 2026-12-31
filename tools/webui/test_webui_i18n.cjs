@@ -1317,7 +1317,7 @@ function arrPage(answer) {
 test("Sonarr is connected after a preview of the changes", async () => {
   const page = arrPage((mode) => ({ ok: true, data: mode === "arr_connect" ? ARR_CONNECTED : ARR_REPORT }));
   const { calls, type, click, check, form, out, getEl } = page;
-  assert.match(getEl("config-content").innerHTML, /<h2>Sonarr and Radarr<\/h2>/);
+  assert.match(getEl("config-content").innerHTML, /<h2>Sonarr, Radarr and Prowlarr<\/h2>/);
   assert.match(form(), /id="arr-app-sonarr" aria-pressed="true"/);
   assert.match(form(), /Address of Sonarr/);
   // The address of this page is the best guess for the address of DashNZB.
@@ -1498,10 +1498,134 @@ test("a change that Sonarr refuses keeps the preview next to the reason", async 
   assert.match(out(), /id="arr-connect" >Connect Sonarr</);
 });
 
+const PROWLARR_REPORT = {
+  ...ARR_REPORT, app: "prowlarr", category: "prowlarr", folder: null, client_problem: null,
+  indexers: {
+    problem: null,
+    found: [
+      { id: 1, name: "Geek <1>", state: "new" },
+      { id: 2, name: "Moved", state: "outdated" },
+      { id: 5, name: "Planet", state: "name_taken" },
+      { id: 7, name: "Slug", state: "added" },
+    ],
+  },
+};
+
+async function prowlarrPage(answer) {
+  const page = arrPage(answer);
+  await page.click("arr-app-prowlarr");
+  page.type("arr-url", "nas.lan:9696");
+  page.type("arr-key", "k");
+  await page.check();
+  return page;
+}
+
+test("the indexers of Prowlarr are added together with the download client", async () => {
+  const others = [{ id: 3, name: "SAB", waiting: 0, indexers: [] }];
+  const added = PROWLARR_REPORT.indexers.found.map((indexer) => (indexer.id === 5 ? indexer : { ...indexer, state: "added" }));
+  const { calls, tick, click, form, out, getEl } = await prowlarrPage((mode) => ({
+    ok: true,
+    data: mode === "arr_check"
+      ? { ...PROWLARR_REPORT, others }
+      : { ...PROWLARR_REPORT, connected: true, client_exists: true, category_exists: true, indexers: { problem: null, found: added } },
+  }));
+  assert.match(form(), /Address of Prowlarr/);
+  assert.match(out(), /banner ok"><span>Indexers added to DashNZB: Slug</);
+  assert.match(out(), /id="arr-idx-1"[^>]* checked/);
+  assert.match(out(), /Geek &lt;1&gt;/);
+  assert.match(out(), /Update indexers in DashNZB<\/strong>[\s\S]*id="arr-idx-2"[^>]* checked[\s\S]*Add indexers to DashNZB<\/strong>/);
+  // The same indexer may have been added by hand.
+  assert.doesNotMatch(out(), /id="arr-idx-5"[^>]* checked/);
+  assert.match(out(), /DashNZB already has an indexer with this name/);
+  assert.doesNotMatch(out(), /id="arr-idx-7"/);
+  assert.match(out(), /id="arr-client"[^>]* checked/);
+  assert.match(out(), /Add the download client DashNZB with the category prowlarr/);
+  assert.match(out(), /<li>Create the category prowlarr in DashNZB<\/li>/);
+  assert.match(out(), /A client that you turn off stays in Prowlarr\."/);
+  assert.doesNotMatch(out(), /These changes will be made|the folder/);
+
+  tick("arr-idx-2", false);
+  await click("arr-connect");
+  assert.deepEqual(calls[1].params, {
+    app: "prowlarr", dashnzb_url: "http://nas.lan:6789/nzb", url: "nas.lan:9696", key: "k",
+    turn_off: "3", indexers: "1", add_client: "1",
+  });
+  assert.match(out(), /banner ok"><span>Prowlarr is connected to DashNZB/);
+  assert.match(out(), /<p class="muted">Indexers added to DashNZB: Geek &lt;1&gt;, Moved, and Slug</);
+  assert.doesNotMatch(out(), /id="arr-client"/);
+
+  // What is left can still be added.
+  assert.match(out(), /id="arr-connect" disabled>Save Changes</);
+  tick("arr-idx-5", true);
+  assert.equal(getEl("arr-connect").disabled, false);
+  await click("arr-connect");
+  assert.equal(calls[2].params.indexers, "5");
+});
+
+test("the indexers of Prowlarr do not need the download client", async () => {
+  const others = [{ id: 3, name: "SAB", waiting: 0, indexers: [] }];
+  const { calls, tick, click, getEl } = await prowlarrPage(() => ({ ok: true, data: { ...PROWLARR_REPORT, others } }));
+  tick("arr-client", false);
+  assert.equal(getEl("arr-others").hidden, true);
+  tick("arr-idx-1", false);
+  tick("arr-idx-2", false);
+  assert.equal(getEl("arr-connect").disabled, true);
+  tick("arr-idx-1", true);
+  await click("arr-connect");
+  // The client that Prowlarr uses now stays on.
+  assert.equal(calls[1].params.turn_off, "");
+  assert.equal(calls[1].params.add_client, "0");
+  assert.equal(calls[1].params.indexers, "1");
+});
+
+test("a problem with the download client or the certificate leaves the rest of Prowlarr usable", async () => {
+  const refused = await prowlarrPage(() => ({
+    ok: true, data: { ...PROWLARR_REPORT, client_problem: "Prowlarr cannot reach DashNZB at http://nas.lan:6789/nzb" },
+  }));
+  assert.match(refused.out(), /banner warn"><span>Prowlarr cannot reach DashNZB at/);
+  assert.doesNotMatch(refused.out(), /id="arr-client"/);
+  await refused.click("arr-connect");
+  assert.equal(refused.calls[1].params.add_client, "0");
+  assert.equal(refused.calls[1].params.indexers, "1,2");
+
+  const problem = "Adding indexers requires a trusted certificate. Enter the http:// address of Prowlarr";
+  const untrusted = await prowlarrPage(() => ({
+    ok: true, data: { ...PROWLARR_REPORT, indexers: { ...PROWLARR_REPORT.indexers, problem } },
+  }));
+  assert.ok(untrusted.out().includes(`banner warn"><span>${problem}<`));
+  assert.doesNotMatch(untrusted.out(), /id="arr-idx-/);
+  await untrusted.click("arr-connect");
+  assert.equal(untrusted.calls[1].params.add_client, "1");
+  assert.equal(untrusted.calls[1].params.indexers, "");
+
+  const empty = await prowlarrPage(() => ({ ok: true, data: { ...PROWLARR_REPORT, indexers: { problem: null, found: [] } } }));
+  assert.match(empty.out(), /Prowlarr has no Usenet indexers that are turned on/);
+  assert.doesNotMatch(empty.out(), /id="arr-add"|id="arr-update"/);
+});
+
+test("the indexer settings lead to the form for Prowlarr", async () => {
+  const { app, form, getEl, window } = arrPage(() => ({ ok: true, data: {} }));
+  const buttons = [];
+  app.bindActionButtons = (_, bindings) => buttons.push(...bindings);
+  app.state.config = { misc: {}, indexers: [] };
+  app.state.route = { tab: "config", configSection: "nzbsearch" };
+  window.NZB_VIEWS_CONFIG.renderConfig();
+  assert.match(getEl("config-content").innerHTML, /id="btn-idx-prowlarr">Add from Prowlarr</);
+  const routes = [];
+  app.navigate = async (tab, section, push, onArrive) => {
+    routes.push([tab, section, push]);
+    app.state.route = { tab, configSection: section };
+    window.NZB_VIEWS_CONFIG.renderConfig();
+    onArrive();
+  };
+  await buttons.find((button) => button.selector === "#btn-idx-prowlarr").onClick();
+  assert.deepEqual(routes, [["config", "arr", true]]);
+  assert.match(form(), /id="arr-app-prowlarr" aria-pressed="true"/);
+});
+
 test("the last step of the wizard has the same form", async () => {
   const { getEl, window } = await finishWizardWithPendingStorage({ url_base: "nzb" });
   assert.match(getEl("panel-wizard").innerHTML, /<div id="wiz-arr"><\/div>/);
-  assert.match(getEl("panel-wizard").innerHTML, /In Prowlarr, add DashNZB as a SABnzbd download client with the address/);
   assert.match(getEl("wiz-arr").innerHTML, /id="arr-form"/);
   // Only one place shows it at a time.
   window.NZB_APP.state.route = { tab: "config", configSection: "arr" };

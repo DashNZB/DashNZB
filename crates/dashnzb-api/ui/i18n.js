@@ -196,7 +196,7 @@
       scheduling: "Schedules",
       rss: "RSS",
       nzbsearch: "Indexers",
-      arr: "Sonarr and Radarr",
+      arr: "Sonarr, Radarr and Prowlarr",
       proxy: "Proxy",
       special: "Special",
     },

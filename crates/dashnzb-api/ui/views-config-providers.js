@@ -474,6 +474,7 @@
           <h2>${esc(I18N.t("Newznab Indexers"))} (${idxs.length})</h2>
           <div class="row">
             <button type="button" class="primary sm" id="btn-idx-new">${esc(I18N.t("Add Indexer"))}</button>
+            <button type="button" class="secondary sm" id="btn-idx-prowlarr">${esc(I18N.t("Add from Prowlarr"))}</button>
             ${uiCheck({ id: "idx-global-en", checked: m.search_enabled !== false, label: I18N.t("Enable Built-In Parallel Indexer Search") })}
           </div>
         </div>
@@ -759,6 +760,7 @@
           revealEditor("cfg-idx-form", "idx-name");
         },
       },
+      { selector: "#btn-idx-prowlarr", onClick: () => window.NZB_VIEWS_ARR.open("prowlarr") },
       {
         selector: "#btn-idx-cancel-edit",
         onClick: () => {

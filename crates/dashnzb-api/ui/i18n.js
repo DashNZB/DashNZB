@@ -371,7 +371,7 @@
     "Server '{name}' is turned off until you enter its password",
     "History import stopped early: {reason}",
     "Only the newest {count} jobs were imported",
-    // Connecting Sonarr or Radarr
+    // Connecting Sonarr, Radarr or Prowlarr
     "Enter the API key of {app}",
     "{app} rejected the API key",
     "{app} cannot reach DashNZB at {address}",

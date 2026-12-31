@@ -1793,6 +1793,7 @@
   "{app} did not accept DashNZB: {reason}": "{app} が DashNZB を受け付けませんでした：{reason}",
   "{app} did not accept the path mapping: {reason}": "{app} がパスマッピングを受け付けませんでした：{reason}",
   "{app} did not turn off {name}: {reason}": "{app} で {name} を無効にできませんでした：{reason}",
+  "Adding indexers requires a trusted certificate. Enter the http:// address of Prowlarr": "インデクサーを追加するには、信頼された証明書が必要です。Prowlarr の http:// アドレスを入力してください",
   "Add {host} to Allowed hosts, then check again": "「許可するホスト」に {host} を追加してから、もう一度確認してください",
   "PAR2 repair failed: {available} of {needed} recovery blocks available": "PAR2 修復失敗：復旧ブロックが不足しています（{available}/{needed}）",
   "Primary": "メイン",

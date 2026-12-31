@@ -67,6 +67,7 @@ pub(super) struct Arr {
     http: OwnApp,
     api: Url,
     key: String,
+    trust_certificate: bool,
 }
 
 impl Arr {
@@ -96,6 +97,7 @@ impl Arr {
             http,
             api: candidates[0].clone(),
             key: key.to_owned(),
+            trust_certificate: trust,
         };
         let mut rejected = false;
         let mut redirects = Vec::new();
@@ -152,6 +154,19 @@ impl Arr {
 
     pub(super) fn key(&self) -> &str {
         &self.key
+    }
+
+    /// The address of the program without its API.
+    pub(super) fn base(&self) -> Url {
+        let mut base = self.api.clone();
+        let path = self.api.path();
+        base.set_path(path.strip_suffix(self.app.endpoint()).unwrap_or(path));
+        base
+    }
+
+    /// The user accepted a certificate that nothing else in DashNZB accepts.
+    pub(super) fn trusts_any_certificate(&self) -> bool {
+        self.trust_certificate && self.api.scheme() == "https"
     }
 
     /// Whether it imports finished downloads. Prowlarr only starts them.

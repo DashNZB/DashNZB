@@ -3981,6 +3981,7 @@ const SERVER_MESSAGES = [
   "No enabled sorting rule matched the category and media type",
   "Choose SABnzbd or NZBGet",
   "Choose Sonarr, Radarr or Prowlarr",
+  "Adding indexers requires a trusted certificate. Enter the http:// address of Prowlarr",
   "Create the Admin API key of DashNZB first",
   "This is the NZB key of SABnzbd. Enter the API key instead",
   "SABnzbd refuses this host name. Enter its IP address instead",

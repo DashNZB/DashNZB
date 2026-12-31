@@ -1,5 +1,7 @@
 //! Connecting Sonarr, Radarr and Prowlarr, played by a loopback server that calls DashNZB as they do.
 
+use super::super::migrate::remote::with_https;
+use super::super::secrets_and_backups::wait_for_job_status;
 use super::super::*;
 use axum::body::Bytes;
 use axum::extract::State;
@@ -7,8 +9,10 @@ use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
 use dashnzb_core::config::CategoryConfig;
+use dashnzb_core::state::JobStatus;
 use parking_lot::Mutex;
 use serde_json::json;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 const KEY: &str = "SENTINEL_ARR_KEY_0011223344";
@@ -174,6 +178,11 @@ async fn serve(
         "Prowlarr" => "/api/v1/",
         _ => "/api/v3/",
     };
+    if app == "Prowlarr" && !path.starts_with(api) {
+        if let Some(answer) = search(&headers, path, &uri) {
+            return answer;
+        }
+    }
     let Some(path) = path.strip_prefix(api) else {
         return "<!doctype html><title>Page of the program</title>".into_response();
     };
@@ -255,6 +264,40 @@ async fn serve(
         }
     };
     (status, axum::Json(sent)).into_response()
+}
+
+/// An indexer behind Prowlarr, and the site that has its NZB files.
+fn search(headers: &HeaderMap, path: &str, uri: &Uri) -> Option<Response> {
+    let query: HashMap<String, String> =
+        url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes())
+            .into_owned()
+            .collect();
+    if path == "/site.nzb" {
+        return Some(sample_nzb().into_response());
+    }
+    let (id, action) = path.strip_prefix('/')?.split_once('/')?;
+    id.parse::<u32>().ok()?;
+    if query.get("apikey").is_none_or(|key| key != KEY) {
+        return Some(StatusCode::UNAUTHORIZED.into_response());
+    }
+    let own = uri.path().strip_suffix(path)?;
+    let host = headers["host"].to_str().unwrap();
+    Some(match action {
+        "api" => {
+            let link =
+                format!("http://{host}{own}/{id}/download?apikey={KEY}&amp;link=x&amp;file=a");
+            format!(
+                r#"<rss version="2.0"><channel><item><title>Release {id}</title><guid>{id}</guid>
+                <enclosure url="{link}" length="61440" type="application/x-nzb" /></item></channel></rss>"#
+            )
+            .into_response()
+        }
+        "download" => {
+            let target = [(axum::http::header::LOCATION, format!("{own}/site.nzb"))];
+            (StatusCode::MOVED_PERMANENTLY, target).into_response()
+        }
+        _ => return None,
+    })
 }
 
 fn refuse(property: &str, message: &str) -> Response {
@@ -403,6 +446,7 @@ async fn sonarr_takes_over_the_settings_of_the_old_client() {
             "app": "sonarr",
             "connected": false,
             "client": "DashNZB",
+            "client_problem": null,
             "client_exists": false,
             "category": "tv-sonarr",
             "category_exists": false,
@@ -411,6 +455,7 @@ async fn sonarr_takes_over_the_settings_of_the_old_client() {
                 {"id": 7, "name": "SABnzbd", "waiting": 2, "indexers": []},
                 {"id": 10, "name": "NZBGet", "waiting": 0, "indexers": ["Pinned"]},
             ],
+            "indexers": null,
         })
     );
     assert_eq!(fake.changes(), [""; 0]);
@@ -533,11 +578,13 @@ async fn prowlarr_only_starts_downloads() {
             "app": "prowlarr",
             "connected": false,
             "client": "DashNZB",
+            "client_problem": null,
             "client_exists": false,
             "category": "manual",
             "category_exists": false,
             "folder": null,
             "others": [{"id": 7, "name": "SABnzbd", "waiting": 0, "indexers": []}],
+            "indexers": {"problem": null, "found": []},
         })
     );
     assert_eq!(fake.changes(), [""; 0]);
@@ -559,6 +606,230 @@ async fn prowlarr_only_starts_downloads() {
     );
     // Its folder appears with the first download.
     assert_eq!(names(&downloads), [""; 0]);
+}
+
+/// Four indexers that DashNZB cannot search and three that it can.
+fn some_indexers() -> Vec<Value> {
+    let indexer = |id: u32, name: &str| {
+        json!({
+            "id": id,
+            "name": name,
+            "enable": true,
+            "protocol": "usenet",
+            "supportsSearch": true,
+            "downloadClientId": 0,
+        })
+    };
+    let but = |id: u32, setting: &str, value: Value| {
+        let mut indexer = indexer(id, "Not searched");
+        indexer[setting] = value;
+        indexer
+    };
+    vec![
+        indexer(12, "planet"),
+        but(1, "protocol", json!("torrent")),
+        but(2, "enable", json!(false)),
+        but(3, "supportsSearch", json!(false)),
+        but(4, "id", Value::Null),
+        indexer(5, "Geek"),
+        indexer(6, "Slug"),
+    ]
+}
+
+fn saved_indexers(api: &TestApiHarness) -> Vec<(String, String, String)> {
+    let cfg = api.engine.config_snapshot();
+    cfg.indexers
+        .into_iter()
+        .map(|indexer| (indexer.name, indexer.url, indexer.api_key))
+        .collect()
+}
+
+#[tokio::test]
+async fn the_indexers_of_prowlarr_can_be_searched() {
+    let api = TestApiHarness::new(false).await;
+    let (fake, address) = Fake::start("Prowlarr", Vec::new()).await;
+    {
+        let mut arr = fake.0.lock();
+        arr.base = "/prowlarr";
+        arr.indexers = some_indexers();
+    }
+    let direct = [
+        ("name", "geek"),
+        ("url", "https://geek.invalid/api"),
+        ("apikey", "SENTINEL_DIRECT"),
+    ];
+    done(&api, "set_indexer", &direct).await;
+    let own = api.host_port();
+    let form = |indexers, key| {
+        [
+            ("app", "prowlarr"),
+            ("url", address.as_str()),
+            ("key", key),
+            ("dashnzb_url", own.as_str()),
+            ("add_client", "0"),
+            ("indexers", indexers),
+        ]
+    };
+    let found = |geek: &str, planet: &str, slug: &str| {
+        json!([
+            {"id": 5, "name": "Geek", "state": geek},
+            {"id": 12, "name": "planet", "state": planet},
+            {"id": 6, "name": "Slug", "state": slug},
+        ])
+    };
+    let preview = done(&api, "arr_check", &form("5,12", KEY)).await;
+    assert_eq!(preview["indexers"]["problem"], Value::Null);
+    assert_eq!(
+        preview["indexers"]["found"],
+        found("name_taken", "new", "new")
+    );
+    assert_eq!(saved_indexers(&api).len(), 1);
+
+    let result = done(&api, "arr_connect", &form("5,12,99", KEY)).await;
+    assert_eq!(result["indexers"]["found"], found("added", "added", "new"));
+    let url = |id: u32| format!("http://{address}/prowlarr/{id}/api");
+    let added = |name: &str, id: u32| (name.to_owned(), url(id), KEY.to_owned());
+    assert_eq!(
+        saved_indexers(&api)[1..],
+        [added("Geek (Prowlarr)", 5), added("planet", 12)]
+    );
+    // Prowlarr itself, its download clients and our categories stay as they are.
+    assert_eq!(result["connected"], false);
+    assert_eq!(fake.changes(), [""; 0]);
+    assert_eq!(categories(&api).len(), 1);
+    done(&api, "arr_connect", &form("5,12", KEY)).await;
+    assert_eq!(saved_indexers(&api).len(), 3);
+
+    done(&api, "del_indexer", &[("name", "geek")]).await;
+    let results = api.get_json("mode=search_indexers&q=release").await;
+    let items = results["search"]["items"].as_array().unwrap();
+    let mut titles: Vec<&str> = items.iter().filter_map(|i| i["title"].as_str()).collect();
+    titles.sort_unstable();
+    assert_eq!(titles, ["Release 12", "Release 5"]);
+    let token = items[0]["download_token"].as_str().unwrap();
+    let job = api
+        .post_form_json("mode=addurl", &[("download_token", token)])
+        .await;
+    let job = job["nzo_ids"][0].as_str().unwrap();
+    assert!(wait_for_job_status(&api.engine, job, JobStatus::Queued).await);
+}
+
+#[tokio::test]
+async fn indexers_follow_prowlarr_to_a_new_address_and_key() {
+    let api = TestApiHarness::new(false).await;
+    let (fake, address) = Fake::start("Prowlarr", Vec::new()).await;
+    fake.0.lock().indexers = some_indexers();
+    for (name, url, key) in [
+        // Renamed in DashNZB.
+        (
+            "My planet",
+            format!("http://{address}/12/api"),
+            "SENTINEL_OLD",
+        ),
+        ("Slug", "http://127.0.0.1:9/prowlarr/6/api".into(), KEY),
+        ("Geek", "https://geek.invalid/api".into(), "SENTINEL_DIRECT"),
+    ] {
+        let form = [
+            ("name", name),
+            ("url", url.as_str()),
+            ("apikey", key),
+            ("api_limit_count", "50"),
+        ];
+        done(&api, "set_indexer", &form).await;
+    }
+    let before = api.engine.config_snapshot().indexers;
+    let own = api.host_port();
+    let form = [
+        ("app", "prowlarr"),
+        ("url", address.as_str()),
+        ("key", KEY),
+        ("dashnzb_url", own.as_str()),
+        ("add_client", "0"),
+        ("indexers", "6,12"),
+    ];
+    let preview = done(&api, "arr_check", &form).await;
+    let states: Vec<&Value> = preview["indexers"]["found"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|indexer| &indexer["state"])
+        .collect();
+    assert_eq!(states, ["name_taken", "outdated", "outdated"]);
+
+    done(&api, "arr_connect", &form).await;
+    let after = api.engine.config_snapshot().indexers;
+    assert_eq!(after.len(), 3);
+    for (before, after) in before.iter().zip(&after) {
+        assert_eq!(after.id, before.id);
+        assert_eq!(after.name, before.name);
+        assert_eq!(after.api_limit_count, Some(50));
+    }
+    let at = |id: u32| (format!("http://{address}/{id}/api"), KEY.to_owned());
+    let place = |i: usize| (after[i].url.clone(), after[i].api_key.clone());
+    assert_eq!(place(0), at(12));
+    assert_eq!(place(1), at(6));
+    assert_eq!(after[2].url, before[2].url);
+}
+
+#[tokio::test]
+async fn indexers_do_not_depend_on_the_download_client() {
+    let api = TestApiHarness::new(false).await;
+    let (fake, address) = Fake::start("Prowlarr", Vec::new()).await;
+    fake.0.lock().indexers = some_indexers();
+    let form = |add_client| {
+        [
+            ("app", "prowlarr"),
+            ("url", address.as_str()),
+            ("key", KEY),
+            ("dashnzb_url", "http://127.0.0.1:9"),
+            ("add_client", add_client),
+            ("indexers", "5"),
+        ]
+    };
+    let problem = "Prowlarr cannot reach DashNZB at http://127.0.0.1:9";
+    let preview = done(&api, "arr_check", &form("1")).await;
+    assert_eq!(preview["client_problem"], problem);
+    assert_eq!(error(&api, "arr_connect", &form("1")).await, problem);
+    assert_eq!(saved_indexers(&api), []);
+    done(&api, "arr_connect", &form("0")).await;
+    assert_eq!(saved_indexers(&api).len(), 1);
+    assert_eq!(fake.changes(), [""; 0]);
+}
+
+#[tokio::test]
+async fn indexers_need_a_certificate_that_searches_accept() {
+    let api = TestApiHarness::new(false).await;
+    let (fake, address) = Fake::start("Prowlarr", Vec::new()).await;
+    fake.0.lock().indexers = some_indexers();
+    let (address, authority) = with_https(address).await;
+    let own = api.host_port();
+    let form = |trust, indexers| {
+        [
+            ("app", "prowlarr"),
+            ("url", address.as_str()),
+            ("key", KEY),
+            ("dashnzb_url", own.as_str()),
+            ("trust_certificate", trust),
+            ("indexers", indexers),
+        ]
+    };
+    let problem =
+        "Adding indexers requires a trusted certificate. Enter the http:// address of Prowlarr";
+    let preview = done(&api, "arr_check", &form("1", "")).await;
+    assert_eq!(preview["indexers"]["problem"], problem);
+    assert_eq!(error(&api, "arr_connect", &form("1", "5")).await, problem);
+    assert_eq!(fake.changes(), [""; 0]);
+    // Prowlarr can still send downloads.
+    let result = done(&api, "arr_connect", &form("1", "")).await;
+    assert_eq!(result["connected"], true);
+    assert_eq!(saved_indexers(&api), []);
+
+    api.engine
+        .update_config(|cfg| cfg.proxy.https_ca_pem = authority);
+    let result = done(&api, "arr_connect", &form("0", "5")).await;
+    assert_eq!(result["indexers"]["problem"], Value::Null);
+    let results = api.get_json("mode=search_indexers&q=release").await;
+    assert_eq!(results["search"]["items"][0]["title"], "Release 5");
 }
 
 /// What is in a folder.

@@ -1793,6 +1793,7 @@
   "{app} did not accept DashNZB: {reason}": "{app} 未接受 DashNZB：{reason}",
   "{app} did not accept the path mapping: {reason}": "{app} 未接受路徑對應：{reason}",
   "{app} did not turn off {name}: {reason}": "{app} 未能停用 {name}：{reason}",
+  "Adding indexers requires a trusted certificate. Enter the http:// address of Prowlarr": "新增索引器需要受信任的憑證。請輸入 Prowlarr 的 http:// 位址",
   "Add {host} to Allowed hosts, then check again": "請將 {host} 加入「允許的主機名稱」，然後重新檢查",
   "PAR2 repair failed: {available} of {needed} recovery blocks available": "PAR2 修復失敗：修復區塊不足（{available}/{needed}）",
   "Primary": "主要",

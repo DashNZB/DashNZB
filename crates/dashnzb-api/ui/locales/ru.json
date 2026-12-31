@@ -1793,6 +1793,7 @@
   "{app} did not accept DashNZB: {reason}": "{app} не принял DashNZB: {reason}",
   "{app} did not accept the path mapping: {reason}": "{app} не принял сопоставление путей: {reason}",
   "{app} did not turn off {name}: {reason}": "{app} не отключил {name}: {reason}",
+  "Adding indexers requires a trusted certificate. Enter the http:// address of Prowlarr": "Чтобы добавить индексеры, нужен доверенный сертификат. Введите адрес Prowlarr, начинающийся с http://",
   "Add {host} to Allowed hosts, then check again": "Добавьте {host} в «Разрешённые хосты» и повторите проверку",
   "PAR2 repair failed: {available} of {needed} recovery blocks available": "Ошибка восстановления PAR2: доступно {available} из {needed} блоков восстановления",
   "Primary": "Основной",

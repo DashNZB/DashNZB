@@ -1793,6 +1793,7 @@
   "{app} did not accept DashNZB: {reason}": "{app} heeft DashNZB niet geaccepteerd: {reason}",
   "{app} did not accept the path mapping: {reason}": "{app} heeft de padkoppeling niet geaccepteerd: {reason}",
   "{app} did not turn off {name}: {reason}": "{app} heeft {name} niet uitgeschakeld: {reason}",
+  "Adding indexers requires a trusted certificate. Enter the http:// address of Prowlarr": "Voor het toevoegen van indexers is een vertrouwd certificaat nodig. Voer het http://-adres van Prowlarr in",
   "Add {host} to Allowed hosts, then check again": "Voeg {host} toe aan ‘Toegestane hosts’ en controleer opnieuw",
   "PAR2 repair failed: {available} of {needed} recovery blocks available": "PAR2-herstel mislukt: {available} van {needed} herstelblokken beschikbaar",
   "Primary": "Primair",

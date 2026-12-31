@@ -54,7 +54,7 @@ impl Mock {
 
 /// Puts HTTPS in front of `address`, with a certificate of a new authority. Returns the
 /// new address and the certificate of the authority.
-async fn with_https(address: String) -> (String, String) {
+pub(in super::super) async fn with_https(address: String) -> (String, String) {
     use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair, KeyUsagePurpose};
     dashnzb_engine::http_client::ensure_rustls_crypto_provider();
     let mut authority = CertificateParams::default();

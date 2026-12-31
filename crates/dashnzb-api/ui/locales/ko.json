@@ -1793,6 +1793,7 @@
   "{app} did not accept DashNZB: {reason}": "{app}에서 DashNZB를 추가하지 못했습니다: {reason}",
   "{app} did not accept the path mapping: {reason}": "{app}에서 경로 매핑을 추가하지 못했습니다: {reason}",
   "{app} did not turn off {name}: {reason}": "{app}에서 {name} 끄기 실패: {reason}",
+  "Adding indexers requires a trusted certificate. Enter the http:// address of Prowlarr": "인덱서를 추가하려면 신뢰할 수 있는 인증서가 필요합니다. Prowlarr의 http:// 주소를 입력하세요",
   "Add {host} to Allowed hosts, then check again": "‘허용된 호스트’에 {host} 항목을 추가한 후 다시 확인하세요",
   "PAR2 repair failed: {available} of {needed} recovery blocks available": "PAR2 복구 실패: 복구 블록 {needed}개 중 {available}개만 사용 가능",
   "Primary": "기본",

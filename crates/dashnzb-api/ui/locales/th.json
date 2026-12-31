@@ -1793,6 +1793,7 @@
   "{app} did not accept DashNZB: {reason}": "{app} ไม่ยอมรับ DashNZB: {reason}",
   "{app} did not accept the path mapping: {reason}": "{app} ไม่ยอมรับการแมปเส้นทาง: {reason}",
   "{app} did not turn off {name}: {reason}": "{app} ไม่ได้ปิด {name}: {reason}",
+  "Adding indexers requires a trusted certificate. Enter the http:// address of Prowlarr": "การเพิ่มตัวค้นหาต้องใช้ใบรับรองที่น่าเชื่อถือ ป้อนที่อยู่ http:// ของ Prowlarr",
   "Add {host} to Allowed hosts, then check again": "เพิ่ม {host} ใน “โฮสต์ที่อนุญาต” แล้วตรวจสอบอีกครั้ง",
   "PAR2 repair failed: {available} of {needed} recovery blocks available": "ซ่อมแซม PAR2 ไม่สำเร็จ: มีบล็อกกู้คืน {available} จาก {needed} บล็อก",
   "Primary": "หลัก",

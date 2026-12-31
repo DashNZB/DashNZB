@@ -1,4 +1,4 @@
-mod remote;
+pub(super) mod remote;
 
 use super::*;
 use crate::MAX_MIGRATE_INI_BYTES;

@@ -1,10 +1,12 @@
-//! Adds DashNZB to a running Sonarr, Radarr or Prowlarr as its download client.
+//! Adds DashNZB to a running Sonarr, Radarr or Prowlarr as its download client, and the
+//! indexers of Prowlarr to DashNZB.
 
 mod folder;
+mod indexers;
 mod remote;
 
 use super::helpers::parse_bool_param;
-use super::own_app::{failure, parse_address, Failure};
+use super::own_app::{failure, failure_message, parse_address, Failure};
 use axum::http::StatusCode;
 use dashnzb_core::config::{scrub_secrets_in_text, CategoryConfig, Config};
 use dashnzb_core::error::NzbError;
@@ -12,6 +14,7 @@ use dashnzb_core::nzb::sanitize_dir_name;
 use dashnzb_core::policy::category::resolve_category_dir;
 use dashnzb_engine::engine::NzbEngine;
 use folder::Folder;
+use indexers::Indexers;
 use remote::{Arr, Refusal};
 use reqwest::Method;
 use serde_json::{json, Value};
@@ -25,6 +28,8 @@ struct Plan {
     client: Value,
     /// The program has this client already, and it works.
     connected: bool,
+    /// Why Prowlarr does not accept this client. DashNZB can still search its indexers.
+    problem: Option<Failure>,
     category: String,
     category_exists: bool,
     /// The other download clients for Usenet that are turned on.
@@ -90,6 +95,7 @@ impl Plan {
             arr,
             client: Value::Null,
             connected: false,
+            problem: None,
             category,
             category_exists,
             others,
@@ -123,10 +129,11 @@ impl Plan {
             if !category_exists {
                 set_field(&mut trial, field, "*".into());
             }
-            plan.arr
-                .change(Method::POST, "downloadclient/test", &trial)
-                .await
-                .map_err(|refusal| plan.refused(cfg, refusal))?;
+            let test = plan.arr.change(Method::POST, "downloadclient/test", &trial);
+            match test.await.map_err(|refusal| plan.refused(cfg, refusal)) {
+                Err(problem) if plan.arr.imports() => return Err(problem),
+                tested => plan.problem = tested.err(),
+            }
         }
         Ok(plan)
     }
@@ -208,7 +215,12 @@ impl Plan {
         .map(Some)
     }
 
-    fn report(&self, folder: Option<&Folder>) -> Value {
+    /// What DashNZB can search through the program, if that is Prowlarr.
+    fn searchable(&self) -> Option<Indexers> {
+        (!self.arr.imports()).then(|| Indexers::new(&self.arr, &self.indexers))
+    }
+
+    fn report(&self, cfg: &Config, folder: Option<&Folder>) -> Value {
         let others: Vec<Value> = self
             .others
             .iter()
@@ -226,11 +238,13 @@ impl Plan {
             "app": self.arr.id(),
             "connected": self.connected,
             "client": self.client["name"],
+            "client_problem": self.problem.as_ref().map(failure_message),
             "client_exists": self.client["id"].as_i64().is_some_and(|id| id > 0),
             "category": self.category,
             "category_exists": self.category_exists,
             "folder": folder.map(Folder::report),
             "others": others,
+            "indexers": self.searchable().map(|indexers| indexers.report(cfg)),
         })
     }
 
@@ -241,6 +255,18 @@ impl Plan {
         folder: Option<&Folder>,
         params: &HashMap<String, String>,
     ) -> Result<(), Failure> {
+        let add_client = self.arr.imports() || parse_bool_param(params.get("add_client"), true);
+        if let Some(problem) = self.problem.as_ref().filter(|_| add_client) {
+            return Err(problem.clone());
+        }
+        if let Some(indexers) = self.searchable() {
+            let ids = ids(params, "indexers");
+            indexers.check(&ids)?;
+            indexers.add(engine, &ids)?;
+        }
+        if !add_client {
+            return Ok(());
+        }
         if !self.category_exists {
             create_category(engine, &self.category)?;
         }
@@ -267,10 +293,7 @@ impl Plan {
             };
             saved.map_err(|refusal| self.refused(cfg, refusal))?;
         }
-        let turn_off: HashSet<i64> = param(params, "turn_off")
-            .split(',')
-            .filter_map(|id| id.trim().parse().ok())
-            .collect();
+        let turn_off = ids(params, "turn_off");
         for client in &self.others {
             let Some(id) = client["id"].as_i64().filter(|id| turn_off.contains(id)) else {
                 continue;
@@ -301,8 +324,9 @@ pub(super) async fn handle_arr_check(
     engine: &NzbEngine,
     params: &HashMap<String, String>,
 ) -> (StatusCode, Value) {
-    match check(&engine.config_snapshot(), params).await {
-        Ok((plan, folder)) => (StatusCode::OK, plan.report(folder.as_ref())),
+    let cfg = engine.config_snapshot();
+    match check(&cfg, params).await {
+        Ok((plan, folder)) => (StatusCode::OK, plan.report(&cfg, folder.as_ref())),
         Err(failure) => failure,
     }
 }
@@ -334,6 +358,13 @@ async fn check(
 
 fn param<'a>(params: &'a HashMap<String, String>, name: &str) -> &'a str {
     params.get(name).map_or("", |value| value.trim())
+}
+
+fn ids(params: &HashMap<String, String>, name: &str) -> HashSet<i64> {
+    param(params, name)
+        .split(',')
+        .filter_map(|id| id.trim().parse().ok())
+        .collect()
 }
 
 /// The address at which the program finds DashNZB.

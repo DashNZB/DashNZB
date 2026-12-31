@@ -70,7 +70,7 @@
 
   const {
     timingNote, settingTiming, hasTiming,
-    bindClientKeys, queueChecks, bindCoveredChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, listenField, reconnectHost, bindConfigValidation, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch, settingTitle, withoutPlaced,
+    bindClientKeys, queueChecks, bindCoveredChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, listenField, reconnectHost, movedAddress, bindConfigValidation, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch, settingTitle, withoutPlaced,
   } = window.NZB_CONFIG_FIELDS(section => {
     creatingSection = section;
     invalidateAndRender();
@@ -1429,7 +1429,7 @@
     if (restartBtn) {
       restartBtn.addEventListener("click", async () => {
         if (restartBtn.disabled) return;
-        let nextAddress = "";
+        let nextAddress = pendingRestartFields.includes("host") ? movedAddress(cfg.misc) : "";
         if (pendingRestartFields.includes("https")) {
           const result = await APP.apiRequest("https_status");
           if (result.stale || !restartBtn.isConnected) return;

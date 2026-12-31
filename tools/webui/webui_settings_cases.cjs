@@ -85,6 +85,20 @@ test("the listen address offers the addresses of the computer and keeps the save
   assert.equal(locked.param, undefined);
 });
 
+test("a changed listen address leads to the new page address", () => {
+  const at = (hostname, host, more) => {
+    const misc = { host, port: 9090, url_base: "/nzb/", ...more };
+    const page = listenPage(hostname, true, misc);
+    return [page.reconnectHost(misc), page.movedAddress(misc)];
+  };
+  assert.deepEqual(at("127.0.0.1", "0.0.0.0"), ["127.0.0.1", ""]);
+  assert.deepEqual(at("[fd39::1]", "::"), ["[fd39::1]", ""]);
+  assert.deepEqual(at("127.0.0.1", "10.0.0.20"), ["10.0.0.20", "http://10.0.0.20:9090/nzb"]);
+  assert.deepEqual(at("localhost", "fd39::1", { url_base: "" }), ["[fd39::1]", "http://[fd39::1]:9090/"]);
+  assert.deepEqual(at("localhost", "127.0.0.1"), ["127.0.0.1", ""]);
+  assert.deepEqual(at("nas.example.org", "10.0.0.20"), ["10.0.0.20", ""]);
+});
+
 test("legacy sequential mode resolves to the visible strategy only once", () => {
   const { findSettings } = setup();
   const legacy = { key: "sequential_postproc" };

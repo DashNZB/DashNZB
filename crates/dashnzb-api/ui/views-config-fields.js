@@ -878,6 +878,19 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
     return host.includes(":") ? `[${host}]` : host;
   }
 
+  // The new page address, or "" if the page stays where it is. Behind a domain name only the proxy knows.
+  function movedAddress(m) {
+    const here = window.location.hostname;
+    const host = reconnectHost(m);
+    if (!/^(localhost|[\d.]+|\[.+\])$/i.test(here) || host === here || (LOOPBACK.test(host) && LOOPBACK.test(here))) return "";
+    const next = new URL(window.location.href);
+    next.hostname = host;
+    next.port = String(m.port);
+    next.pathname = "/" + (m.url_base || "").replace(/^\/+|\/+$/g, "");
+    next.search = next.hash = "";
+    return next.href;
+  }
+
   function openDirBrowserModal(targetInputId, triggerEl) {
     const input = document.getElementById(targetInputId);
     let currentPath = input ? input.value.trim() : "";
@@ -970,5 +983,5 @@ window.NZB_CONFIG_FIELDS = function createConfigFields(openEditor, invalidateAnd
 
   }
 
-  return { bindConfigValidation, timingNote, settingTiming, hasTiming, bindClientKeys, queueChecks, bindCoveredChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, listenField, reconnectHost, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch, settingTitle, withoutPlaced };
+  return { bindConfigValidation, timingNote, settingTiming, hasTiming, bindClientKeys, queueChecks, bindCoveredChecks, ppChecks, duplicateChecks, openDirBrowserModal, revealEditor, constraintMessage, handleInvalid, loadHttps, listenField, reconnectHost, movedAddress, clearFieldError, markFieldError, revealError, bindSettingsSearch, resetSettingsSearch, settingTitle, withoutPlaced };
 };

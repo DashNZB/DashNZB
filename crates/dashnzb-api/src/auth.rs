@@ -128,11 +128,10 @@ pub fn resolve_client_access(
     headers: &HeaderMap,
 ) -> ClientAccess {
     // A listener for all addresses reports IPv4 clients as `::ffff:192.168.1.5`.
-    let peer_ip = peer_addr
-        .map(|s| s.ip().to_canonical())
-        .unwrap_or_else(|| IpAddr::from([127, 0, 0, 1]));
+    let reported_ip = peer_addr.map_or(IpAddr::from([127, 0, 0, 1]), |s| s.ip());
+    let peer_ip = reported_ip.to_canonical();
 
-    let trusted_proxy = is_trusted_proxy(peer_ip, &cfg.xff_trusted_hosts);
+    let trusted_proxy = is_trusted_proxy(reported_ip, &cfg.xff_trusted_hosts);
     // Ignoring forwarded IPs must never promote proxied requests to local admins.
     let resolution =
         if trusted_proxy && !cfg.verify_xff_header && headers.contains_key("x-forwarded-for") {
@@ -822,18 +821,11 @@ pub fn is_local_client(ip: IpAddr, ranges: &[String]) -> bool {
     if ranges.is_empty() {
         return is_local_ip(ip);
     }
-    let canonical = ip.to_canonical();
-    canonical.is_loopback()
+    ip.to_canonical().is_loopback()
         || ranges.iter().any(|entry| {
             let entry = entry.trim();
-            if dashnzb_core::config::validate_local_range_entry(entry).is_err() {
-                return false;
-            }
-            entry
-                .parse::<IpAddr>()
-                .is_ok_and(|net| net.to_canonical() == canonical)
-                || cidr_matches(ip, entry)
-                || (canonical != ip && cidr_matches(canonical, entry))
+            dashnzb_core::config::validate_local_range_entry(entry).is_ok()
+                && entry_matches(ip, entry)
         })
 }
 
@@ -883,12 +875,27 @@ pub fn validate_xff_trusted_host_entry(raw: &str) -> std::result::Result<(), Str
         .map_err(|_| format!("Invalid IP or CIDR entry '{s}' in xff_trusted_hosts"))
 }
 
+/// Whether an IP address or CIDR `entry` covers `ip`. Either side may write IPv4 as
+/// `::ffff:192.168.1.5`.
+fn entry_matches(ip: IpAddr, entry: &str) -> bool {
+    let canonical = ip.to_canonical();
+    entry
+        .parse::<IpAddr>()
+        .is_ok_and(|host| host.to_canonical() == canonical)
+        || cidr_matches(ip, entry)
+        || (canonical != ip && cidr_matches(canonical, entry))
+}
+
 fn cidr_matches(ip: IpAddr, entry: &str) -> bool {
     let Some((net_s, bits_s)) = entry.split_once('/') else {
         return false;
     };
     let (Ok(net), Ok(prefix)) = (net_s.parse::<IpAddr>(), bits_s.parse::<u32>()) else {
         return false;
+    };
+    let (net, prefix) = match net.to_canonical() {
+        IpAddr::V4(net4) if net.is_ipv6() && prefix >= 96 => (IpAddr::V4(net4), prefix - 96),
+        _ => (net, prefix),
     };
     match (net, ip) {
         (IpAddr::V4(net4), IpAddr::V4(ip4)) if prefix <= 32 => {
@@ -912,32 +919,10 @@ fn cidr_matches(ip: IpAddr, entry: &str) -> bool {
 }
 
 fn matches_trusted_proxy(ip: IpAddr, trusted: &[String], allow_wildcard: bool) -> bool {
-    let ip_s = ip.to_string();
-    for entry in trusted {
-        let e = entry.trim();
-        if e.is_empty() {
-            continue;
-        }
-        if e == "*" {
-            if allow_wildcard {
-                return true;
-            }
-            continue;
-        }
-        if e == ip_s {
-            return true;
-        }
-        if let Ok(parsed) = e.parse::<IpAddr>() {
-            if parsed == ip {
-                return true;
-            }
-        }
-        // CIDR prefix support for IPv4 (0..=32) and IPv6 (0..=128)
-        if cidr_matches(ip, e) {
-            return true;
-        }
-    }
-    false
+    trusted.iter().any(|entry| match entry.trim() {
+        "*" => allow_wildcard,
+        entry => entry_matches(ip, entry),
+    })
 }
 
 #[cfg(test)]
@@ -1082,6 +1067,50 @@ mod tests {
         assert!(!ignored.is_local);
         for invalid in ["*", "::/0", "0.0.0.0/0", "10.0.0.1/33", "10.0.0.1/", ""] {
             assert!(dashnzb_core::config::validate_local_range_entry(invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn trusted_proxies_match_ipv4_in_either_notation() {
+        let mut cfg = Config::with_base_dir(std::env::temp_dir());
+        let client = |cfg: &Config, peer: &str, forwarded: &'static str| {
+            let mut headers = HeaderMap::new();
+            headers.insert("x-forwarded-for", HeaderValue::from_static(forwarded));
+            resolve_client_access(cfg, Some(peer.parse().unwrap()), &headers)
+        };
+        let peers = ["192.168.1.20:1234", "[::ffff:192.168.1.20]:1234"];
+        for entry in [
+            "192.168.1.20",
+            "192.168.1.0/24",
+            "::ffff:192.168.1.20",
+            "::ffff:192.168.1.0/120",
+            "::ffff:0:0/96",
+        ] {
+            cfg.xff_trusted_hosts = vec![entry.into()];
+            for peer in peers {
+                let external = client(&cfg, peer, "203.0.113.9");
+                assert!(external.via_trusted_proxy, "{entry} {peer}");
+                assert!(!external.is_local, "{entry} {peer}");
+            }
+            let chain = client(&cfg, peers[0], "203.0.113.9, ::ffff:192.168.1.20");
+            assert_eq!(chain.effective_ip, IpAddr::from([203, 0, 113, 9]));
+        }
+        for entry in ["::ffff:192.168.2.0/120", "::ffff:192.168.1.21", "fd39::/16"] {
+            cfg.xff_trusted_hosts = vec![entry.into()];
+            for peer in peers {
+                let direct = client(&cfg, peer, "203.0.113.9");
+                assert!(!direct.via_trusted_proxy, "{entry} {peer}");
+            }
+        }
+        // `::/0` covers IPv4 only where the listener reports it as IPv6.
+        cfg.xff_trusted_hosts = vec!["::/0".into()];
+        assert!(!client(&cfg, peers[0], "203.0.113.9").via_trusted_proxy);
+        assert!(client(&cfg, peers[1], "203.0.113.9").via_trusted_proxy);
+
+        cfg.xff_trusted_hosts.clear();
+        cfg.local_ranges = vec!["::ffff:10.20.0.0/112".into()];
+        for (peer, local) in [("10.20.1.2:1234", true), ("10.21.1.2:1234", false)] {
+            assert_eq!(client(&cfg, peer, "203.0.113.9").is_local, local, "{peer}");
         }
     }
 
